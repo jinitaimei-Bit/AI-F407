@@ -61,13 +61,14 @@ git push origin main
 
 ### 故障排查：`couldn't create signal pipe, Win32 error 5`
 
-在受限沙箱中，Git 自带的 cygwin `ssh.exe` 可能无法创建信号管道而导致 `git push` 失败。
-改用 Windows 自带 OpenSSH 即可：
+Git 自带的 cygwin `ssh.exe` 在受限沙箱中可能无法创建信号管道，
+导致 `git push` / `git ls-remote` 报此错并提示 "Could not read from remote repository"。
+本仓库**已配置**为使用 Windows 自带 OpenSSH（写入 `.git/config`）：
 
 ```powershell
-$env:GIT_SSH_COMMAND = 'C:/Windows/System32/OpenSSH/ssh.exe'
-git push origin main
+git config --local core.sshCommand 'C:/Windows/System32/OpenSSH/ssh.exe'
 ```
 
-（若希望永久生效：`git config --local core.sshCommand 'C:/Windows/System32/OpenSSH/ssh.exe'`，
-注意该配置只写入本仓库 `.git/config`，不会随克隆传播。）
+所以在本机直接 `git push origin main` 即可。注意该配置**不会随克隆传播**：
+在别处新克隆的仓库若遇到同样报错，重新执行上面这条命令，
+或临时设置 `$env:GIT_SSH_COMMAND = 'C:/Windows/System32/OpenSSH/ssh.exe'`。
