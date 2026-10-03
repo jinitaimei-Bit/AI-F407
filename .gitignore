@@ -1,0 +1,76 @@
+# ==========================================================
+#  STM32F407 学习仓库 — .gitignore
+#  规则：只提交"人写的源码 + Keil 工程文件"，其余一律不提交
+# ==========================================================
+
+# ---------- 1. 体积过大 / 可外部重新获取的资料（刻不提交） ----------
+
+# ST 官方标准外设库完整发行包（约 269MB / 3200+ 文件）
+#   ST 官网可免费下载：STM32F4xx_DSP_StdPeriph_Lib_V1.5.1
+#   注意：各工程内部已有精简副本（Libraries/ 目录），构建并不依赖此大包
+/STM32F4xx_DSP_StdPeriph_Lib_V1.5.1/
+
+# 开发板资料（约 427MB PDF/CHM，其中 3 个 PDF 单个 100~120MB）
+#   超过 Gitee 单文件 100MB 上限，物理上无法推送，且属于第三方资料
+/资料F407/
+
+# ---------- 2. Keil MDK 编译产物（每次编译都会重新生成） ----------
+
+Obj/
+Listings/
+Objects/
+DebugConfig/
+*.o
+*.obj
+*.omf
+*.d
+*.crf
+*.dep
+*.axf
+*.elf
+*.hex
+*.bin
+*.lnp
+*.sct
+*.map
+*.lst
+*.htm
+*.build_log.htm
+*.iex
+*.tra
+*.plg
+*.rpt
+*.bak
+*.tmp
+*.ddk
+*.edk
+*.mpf
+*.mpj
+*.__i
+JLinkLog.txt
+JLinkSettings.ini
+
+# ---------- 3. Keil 个人配置（含本机绝对路径 / 窗口布局 / 断点） ----------
+
+*.uvguix.*
+*.uvoptx
+*.uvopt
+*.scvd
+
+# ---------- 4. 手工备份文件（git 本身就是版本历史，不需要副本） ----------
+
+*.bak
+*.bak_*
+*.bak.*
+*.backup
+*~
+*.orig
+
+# ---------- 5. 编辑器 / 操作系统杂项 ----------
+
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
