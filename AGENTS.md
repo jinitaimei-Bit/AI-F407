@@ -33,6 +33,7 @@ STM32F407/
 ├─ _LED扫描测试/main.c          单文件练习代码
 ├─ 资料F407/                    【不提交】427MB 开发板 PDF/CHM 资料
 ├─ STM32F4xx_DSP_StdPeriph_Lib_V1.5.1/  【不提交】269MB ST 官方库完整发行包
+├─ tools/check-docs.ps1         文档自检脚本（见第 5 节）
 ├─ .gitignore                   Keil + 大文件 忽略规则
 └─ .gitattributes               Windows/Keil 换行符保护
 ```
@@ -72,3 +73,43 @@ git config --local core.sshCommand 'C:/Windows/System32/OpenSSH/ssh.exe'
 所以在本机直接 `git push origin main` 即可。注意该配置**不会随克隆传播**：
 在别处新克隆的仓库若遇到同样报错，重新执行上面这条命令，
 或临时设置 `$env:GIT_SSH_COMMAND = 'C:/Windows/System32/OpenSSH/ssh.exe'`。
+
+## 5. 文档自检（改完文档/结构请运行）
+
+文档一旦写下就再没人验证，是文档腐化的根因。`tools/check-docs.ps1` 把本文里的"断言"
+变成可执行检查，逐条与仓库真实状态比对，任何一处漂移都以退出码 1 报告出来。
+
+**本机只装了 Windows PowerShell 5.1，没有 PowerShell 7**，所以命令用 `powershell` 而不是 `pwsh`：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-docs.ps1
+```
+
+退出码 0 = 全部通过，1 = 有不合规项。六组检查各自抓一类腐化：
+
+| 组 | 检查什么 | 抓的是哪类腐化 |
+| --- | --- | --- |
+| 1 文档规范 | Markdown 代码块闭合、表格列数、相对链接、标题层级 | 排版写坏了没人发现 |
+| 2 身份事实 | 第 1 节的路径 / 远程地址 / 分支 vs 真实 git 状态 | 改过远程名、换过目录 |
+| 3 排除清单 | 文档说"不提交"的目录确实被忽略；且无 `git add -f` 强推 | 该忽略的漏了、或强行提交了 |
+| 4 结构树 | 真实顶层目录与 Keil 工程都在第 2 节登记过 | 新增例程忘了同步文档 |
+| 5 卫生与可移植 | 超大文件、编译产物误入库、写死本机绝对路径 | 换台机器就编译不了 |
+| 6 编码一致 | 新文件必须 ASCII 或 UTF-8；`.ps1` 含中文必须带 UTF-8 BOM | 中文注释变乱码、脚本语法报错 |
+
+已启用 git 钩子，**每次 `git commit` 前自动跑一遍**，不通过就拒绝提交
+（确实要跳过时用 `git commit --no-verify`；想彻底关掉就删掉 `.git/hooks/pre-commit`）。
+
+## 6. 已知工程欠账（确认过，属于有意取舍）
+
+以下是自检时确认为真、但**故意暂不修改**的问题。记录在案是为了避免它们被当成"新发现的 bug"
+反复排查，也避免有人"顺手"改出一个大 diff：
+
+| 欠账 | 现状 | 为什么暂不改 |
+| --- | --- | --- |
+| 10 个文件是 GBK/ANSI 编码 | 4 个 `keilkilll.bat`、2 个 `User/stm32f4xx.h`、2 个 `Libraries/CMSIS/system_stm32f4xx.c`、2 个 `Libraries/STM32F4xx_StdPeriph_Driver/src/stm32f4xx_qspi.c` | 都是 ST 官方库原样拷入的文件，转成 UTF-8 只会产生"看不出改了什么"的巨大 diff。策略是冻结存量、禁止增量，清单见脚本顶部的 `KnownNonUtf8` |
+| `_LED扫描测试/main.c` 是孤立文件 | 不属于任何 Keil 工程，没有任何 `Template.uvprojx` 引用它 | 当作草稿本即可；但要记得它不会被编译，也不会被验证 |
+| 两个标准库工程各存一份 `Libraries/` | `3-0` 与 `4-0` 各 82 个文件，逐字节完全相同 | git 只存一份（自动去重），代价仅是工作区重复；改成共享目录要动 Keil 工程的相对路径，风险大于收益 |
+| `keilkilll.bat` 重复 4 份 | 4 个工程目录下逐字节相同 | 模板自带的清理脚本，删任何一份都可能让对应工程少个工具 |
+| 没有 LICENSE / 第三方声明 | 仓库内含 ST 的 StdPeriph 驱动与 ARM 的 CMSIS 源码 | 补 LICENSE 要先确认你对自己代码的授权意图，不适合替你做主 |
+
+另外 `.uvprojx` 工程文件本身**全部使用相对路径**，已确认可移植，这是刻意保持的，不要改成绝对路径。
