@@ -29,7 +29,8 @@ STM32F407/
 ├─ 2-0 寄存器点亮LED/           Keil 工程：寄存器版点灯
 ├─ 标准库开发F407/
 │  ├─ 3-0 库函数模板创建/       Keil 工程：标准库模板（含 Libraries/ 库副本）
-│  └─ 4-0 点亮一个LED/          Keil 工程：标准库点灯
+│  ├─ 4-0 玩转LED/              Keil 工程：用自写的 Hardware/LED.c 驱动点灯
+│  └─ 5-0 按键控制LED/          Keil 工程：按键控制（按键代码尚未开始写，现为 4-0 的副本）
 ├─ _LED扫描测试/main.c          单文件练习代码
 ├─ 资料F407/                    【不提交】427MB 开发板 PDF/CHM 资料
 ├─ STM32F4xx_DSP_StdPeriph_Lib_V1.5.1/  【不提交】269MB ST 官方库完整发行包
@@ -38,7 +39,8 @@ STM32F407/
 └─ .gitattributes               Windows/Keil 换行符保护
 ```
 
-每个工程的源码在 `User/`，库在 `Libraries/`，工程文件是 `Template.uvprojx`。
+每个工程的源码在 `User/`，库在 `Libraries/`，自己写的驱动放在 `Hardware/`
+（如 `Hardware/LED.c`、`Hardware/LED.h`），工程文件是 `Template.uvprojx`。
 `Obj/`、`DebugConfig/`、`*.uvoptx`、`*.uvguix.*` 是编译产物和个人配置，**永远不要提交**。
 
 ## 3. 明确不提交的内容（用户已确认）
@@ -106,10 +108,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-docs.ps1
 
 | 欠账 | 现状 | 为什么暂不改 |
 | --- | --- | --- |
-| 10 个文件是 GBK/ANSI 编码 | 4 个 `keilkilll.bat`、2 个 `User/stm32f4xx.h`、2 个 `Libraries/CMSIS/system_stm32f4xx.c`、2 个 `Libraries/STM32F4xx_StdPeriph_Driver/src/stm32f4xx_qspi.c` | 都是 ST 官方库原样拷入的文件，转成 UTF-8 只会产生"看不出改了什么"的巨大 diff。策略是冻结存量、禁止增量，清单见脚本顶部的 `KnownNonUtf8` |
+| 14 个文件是 GBK/ANSI 编码 | 5 个 `keilkilll.bat`（`1-0`、`2-0` 及三个标准库工程）、3 个 `User/stm32f4xx.h`、3 个 `Libraries/CMSIS/system_stm32f4xx.c`、3 个 `Libraries/STM32F4xx_StdPeriph_Driver/src/stm32f4xx_qspi.c` | 都是 ST 官方库与模板原样拷入的文件，转成 UTF-8 只会产生"看不出改了什么"的巨大 diff。策略是冻结存量、禁止增量，清单见脚本顶部的 `KnownNonUtf8` |
 | `_LED扫描测试/main.c` 是孤立文件 | 不属于任何 Keil 工程，没有任何 `Template.uvprojx` 引用它 | 当作草稿本即可；但要记得它不会被编译，也不会被验证 |
-| 两个标准库工程各存一份 `Libraries/` | `3-0` 与 `4-0` 各 82 个文件，逐字节完全相同 | git 只存一份（自动去重），代价仅是工作区重复；改成共享目录要动 Keil 工程的相对路径，风险大于收益 |
-| `keilkilll.bat` 重复 4 份 | 4 个工程目录下逐字节相同 | 模板自带的清理脚本，删任何一份都可能让对应工程少个工具 |
+| 三个标准库工程各存一份 `Libraries/` | `3-0`、`4-0 玩转LED`、`5-0 按键控制LED` 各 82 个文件，三者逐字节完全相同 | git 只存一份（自动去重），代价仅是工作区重复；改成共享目录要动 Keil 工程的相对路径，风险大于收益 |
+| `keilkilll.bat` 重复 5 份 | 5 个工程目录下逐字节相同 | 模板自带的清理脚本，删任何一份都可能让对应工程少个工具 |
 | 没有 LICENSE / 第三方声明 | 仓库内含 ST 的 StdPeriph 驱动与 ARM 的 CMSIS 源码 | 补 LICENSE 要先确认你对自己代码的授权意图，不适合替你做主 |
 
 另外 `.uvprojx` 工程文件本身**全部使用相对路径**，已确认可移植，这是刻意保持的，不要改成绝对路径。

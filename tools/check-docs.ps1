@@ -45,13 +45,17 @@ $KnownNonUtf8 = @(
     '1-0 寄存器模板创建/keilkilll.bat'
     '2-0 寄存器点亮LED/keilkilll.bat'
     '标准库开发F407/3-0 库函数模板创建/keilkilll.bat'
-    '标准库开发F407/4-0 点亮一个LED/keilkilll.bat'
+    '标准库开发F407/4-0 玩转LED/keilkilll.bat'
+    '标准库开发F407/5-0 按键控制LED/keilkilll.bat'
     '标准库开发F407/3-0 库函数模板创建/User/stm32f4xx.h'
-    '标准库开发F407/4-0 点亮一个LED/User/stm32f4xx.h'
+    '标准库开发F407/4-0 玩转LED/User/stm32f4xx.h'
+    '标准库开发F407/5-0 按键控制LED/User/stm32f4xx.h'
     '标准库开发F407/3-0 库函数模板创建/Libraries/CMSIS/system_stm32f4xx.c'
-    '标准库开发F407/4-0 点亮一个LED/Libraries/CMSIS/system_stm32f4xx.c'
+    '标准库开发F407/4-0 玩转LED/Libraries/CMSIS/system_stm32f4xx.c'
+    '标准库开发F407/5-0 按键控制LED/Libraries/CMSIS/system_stm32f4xx.c'
     '标准库开发F407/3-0 库函数模板创建/Libraries/STM32F4xx_StdPeriph_Driver/src/stm32f4xx_qspi.c'
-    '标准库开发F407/4-0 点亮一个LED/Libraries/STM32F4xx_StdPeriph_Driver/src/stm32f4xx_qspi.c'
+    '标准库开发F407/4-0 玩转LED/Libraries/STM32F4xx_StdPeriph_Driver/src/stm32f4xx_qspi.c'
+    '标准库开发F407/5-0 按键控制LED/Libraries/STM32F4xx_StdPeriph_Driver/src/stm32f4xx_qspi.c'
 )
 
 # 允许出现本机绝对路径的文件（这些文件的职责就是登记路径）。
@@ -84,7 +88,11 @@ if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot '.git'))) {
     exit 1
 }
 
-$tracked = @(Invoke-Git ls-files)
+# 检查范围 = 已跟踪 + 未跟踪但未被忽略的文件，也就是"下次提交会包含的全部文件"。
+# 这样在 git add 之前跑就能发现问题，而不是等提交时被钩子拦下来。
+$tracked = @(Invoke-Git ls-files --cached --others --exclude-standard)
+# 仅已跟踪的文件：给第 3 组的"强推守卫"用（判断有没有被跟踪却仍匹配忽略规则的文件）。
+$trackedOnly = @(Invoke-Git ls-files --cached)
 $agentsPath = Join-Path $RepoRoot 'AGENTS.md'
 $readmePath = Join-Path $RepoRoot 'README.md'
 
@@ -93,7 +101,7 @@ $agentsText = Get-Content -LiteralPath $agentsPath -Raw -Encoding UTF8
 $readmeText = if (Test-Path -LiteralPath $readmePath) { Get-Content -LiteralPath $readmePath -Raw -Encoding UTF8 } else { '' }
 
 Write-Host "仓库：$RepoRoot"
-Write-Host "跟踪文件：$($tracked.Count) 个"
+Write-Host "纳入检查的文件：$($tracked.Count) 个（含未跟踪但会提交的）"
 
 # ===========================================================================
 Write-Section '1/6 文档规范（Markdown 结构）'
@@ -246,7 +254,7 @@ foreach ($d in $bigExcluded) {
 }
 
 # 反向守卫：已被跟踪的文件不应再匹配任何忽略规则（即没人用过 git add -f）
-$forceAdded = @($tracked | & git -C $RepoRoot check-ignore --stdin)
+$forceAdded = @($trackedOnly | & git -C $RepoRoot check-ignore --stdin)
 if ($forceAdded.Count -gt 0) {
     foreach ($f in $forceAdded) { Add-Failure "已被跟踪却匹配 .gitignore 规则（疑似 git add -f）：$f" }
 }
@@ -262,7 +270,11 @@ foreach ($d in $realDirs) {
     if ($agentsText -notmatch ([regex]::Escape($d))) { Add-Failure "顶层目录未在 AGENTS.md 中登记：$d" }
 }
 
-$projects = @($tracked | Where-Object { $_ -like '*.uvprojx' } | ForEach-Object { Split-Path $_ -Parent })
+# 只统计磁盘上真实存在的工程：索引里可能还留着"已删除但尚未暂存"的旧工程文件，
+# 那不是真实存在的工程，不该要求文档为它登记。
+$projects = @($tracked |
+    Where-Object { $_ -like '*.uvprojx' -and (Test-Path -LiteralPath (Join-Path $RepoRoot $_)) } |
+    ForEach-Object { Split-Path $_ -Parent })
 foreach ($p in $projects) {
     $name = Split-Path $p -Leaf
     if ($agentsText -notmatch ([regex]::Escape($name))) { Add-Failure "Keil 工程未在 AGENTS.md 中登记：$name" }
