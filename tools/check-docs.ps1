@@ -14,7 +14,7 @@
       3 排除清单     文档声称"不提交"的目录确实被忽略；且没有文件被 git add -f 强推
       4 结构树       真实顶层目录与 Keil 工程都已登记在 AGENTS.md 中
       5 卫生与可移植  超大文件、编译产物误入库、绝对路径泄漏
-      6 编码一致     新增文本文件必须是 ASCII 或 UTF-8（历史 GBK 文件已冻结，见下）
+      6 编码一致     所有文本文件必须是 ASCII 或 UTF-8；.ps1 含中文必须带 UTF-8 BOM
 
     退出码：0 = 全部通过；1 = 存在不合规项。
 
@@ -33,30 +33,19 @@ $PSNativeCommandUseErrorActionPreference = $false
 $ErrorActionPreference = 'Stop'
 
 # ---------------------------------------------------------------------------
-# 已知的"历史遗留"非 UTF-8 文件（GBK/ANSI 编码）——故意冻结，不要求转换。
+# 已知的"历史遗留"非 UTF-8 文件（GBK/ANSI 编码）豁免清单 —— 现已清空。
 #
-# 为什么不直接全部转成 UTF-8？因为这些是 ST 官方库原样拷进来的文件，
-# 转换它们只会产生一个几百行"看不出改了什么"的巨大 diff，而代码逻辑毫无变化。
-# 工程上的正确做法是"冻结存量、禁止增量"：旧文件保持原样，新增文件必须是 UTF-8。
+# 背景：仓库里曾混有普中模板的 GBK 中文注释，以及 ST 官方自带的裸 CP1252 字节
+# （' ' µ –），在按 UTF-8 读的编辑器里都显示为乱码。当时按"冻结存量、禁止增量"
+# 处理，把这 14 个文件登记在此豁免。
 #
-# 如果你确实转换了某个文件，把它从下面删掉即可，脚本会替你确认。
+# 2026-10-10：全部 30 个非 UTF-8 文件已就地转为 UTF-8（逐行判定编码，混合编码
+# 文件逐行转换，文字内容一字未改），清单随之清空。机制保留，供将来真出现
+# "必须先冻结"的历史包袱时使用；新出现的非 UTF-8 文件一律按违规拦截。
+#
+# 如果你将来又把某个文件转成 UTF-8 了，把它从下面删掉即可，脚本会替你确认。
 # ---------------------------------------------------------------------------
-$KnownNonUtf8 = @(
-    '1-0 寄存器模板创建/keilkilll.bat'
-    '2-0 寄存器点亮LED/keilkilll.bat'
-    '标准库开发F407/3-0 库函数模板创建/keilkilll.bat'
-    '标准库开发F407/4-0 玩转LED/keilkilll.bat'
-    '标准库开发F407/5-0 按键控制LED/keilkilll.bat'
-    '标准库开发F407/3-0 库函数模板创建/User/stm32f4xx.h'
-    '标准库开发F407/4-0 玩转LED/User/stm32f4xx.h'
-    '标准库开发F407/5-0 按键控制LED/User/stm32f4xx.h'
-    '标准库开发F407/3-0 库函数模板创建/Libraries/CMSIS/system_stm32f4xx.c'
-    '标准库开发F407/4-0 玩转LED/Libraries/CMSIS/system_stm32f4xx.c'
-    '标准库开发F407/5-0 按键控制LED/Libraries/CMSIS/system_stm32f4xx.c'
-    '标准库开发F407/3-0 库函数模板创建/Libraries/STM32F4xx_StdPeriph_Driver/src/stm32f4xx_qspi.c'
-    '标准库开发F407/4-0 玩转LED/Libraries/STM32F4xx_StdPeriph_Driver/src/stm32f4xx_qspi.c'
-    '标准库开发F407/5-0 按键控制LED/Libraries/STM32F4xx_StdPeriph_Driver/src/stm32f4xx_qspi.c'
-)
+$KnownNonUtf8 = @()
 
 # 允许出现本机绝对路径的文件（这些文件的职责就是登记路径）。
 $AbsolutePathAllowList = @('AGENTS.md', 'README.md', 'tools/check-docs.ps1')
@@ -267,6 +256,13 @@ Write-Section '4/6 结构树（真实目录 / 工程都登记在 AGENTS.md 中�
 $realDirs = @(Get-ChildItem -LiteralPath $RepoRoot -Directory -Force |
     Where-Object { $_.Name -ne '.git' } | Select-Object -ExpandProperty Name)
 foreach ($d in $realDirs) {
+    # 被 .gitignore 排除的目录不属于仓库内容（如本地工具日志、权限修复记录），
+    # 要求它们登记在文档里没有意义，跳过。
+    & git -C $RepoRoot check-ignore -q -- "$d/__probe__"
+    if ($LASTEXITCODE -eq 0) {
+        Add-Note "跳过未登记的被忽略目录：$d"
+        continue
+    }
     if ($agentsText -notmatch ([regex]::Escape($d))) { Add-Failure "顶层目录未在 AGENTS.md 中登记：$d" }
 }
 

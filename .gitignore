@@ -74,3 +74,17 @@ JLinkSettings.ini
 Thumbs.db
 Desktop.ini
 $RECYCLE.BIN/
+
+# ---------- 6. Visual Studio 缓存（CubeMX 的 MDK-ARM 目录被 VS 打开过会产生） ----------
+
+# .vs/ 下是 VS 的用户级缓存：窗口布局、解决方案缓存、二进制用户选项。
+# 与代码无关，换台机器会重新生成，且 .wsuo / slnx.sqlite 是二进制，提交进来只是噪音。
+.vs/
+*.wsuo
+slnx.sqlite
+
+# ---------- 7. 本地工具产物（本机运行记录，不需要入库） ----------
+
+tools/logs/
+# 之前修复 Windows 文件权限时留下的备份与恢复记录（含本机 ACL 信息，换台机器无意义）
+_acl-recovery/
