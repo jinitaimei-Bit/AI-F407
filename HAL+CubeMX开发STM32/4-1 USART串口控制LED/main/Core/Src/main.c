@@ -97,7 +97,7 @@ int main(void)
 	Buzzer_Init();
 	
 	// char message[] = "Hello world";
-  uint8_t receive_data[2];
+  static uint8_t receive_data[2];
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -110,19 +110,82 @@ int main(void)
 	// HAL_UART_Transmit(&huart1, (uint8_t*)message, strlen(message), 100);
     HAL_UART_Transmit(&huart1, receive_data, 2, HAL_MAX_DELAY);
     HAL_UART_Receive(&huart1, receive_data, 2, HAL_MAX_DELAY);
+    /*
+     *方法一
+    */
+    // GPIO_PinState state = GPIO_PIN_SET;
+    // if(receive_data[1] == '0')
+    // {
+    //   state = GPIO_PIN_RESET; //PF9 -- PF10
+    // }
+    // if(receive_data[0] == '0')
+    // {
+    //   HAL_GPIO_WritePin(GPIOF, LED1_Pin, state);
+    // }
+    // else if(receive_data[0] == '1')
+    // {
+    //   HAL_GPIO_WritePin(GPIOF, LED2_Pin, state);
+    // }
 
-    GPIO_PinState state = GPIO_PIN_SET;
-    if(receive_data[1] == '0')
+    /*
+     *方法二
+     *if语句实现
+     *0一般是关
+     *1一般是开
+    */
+    // if(receive_data[1] == '0')
+    // {
+    //   if(receive_data[0] == '0')
+    //   {
+    //     LED1_OFF();
+    //   }
+    //   else if(receive_data[0] == '1')
+    //   {
+    //     LED2_OFF();
+    //   }
+    // }
+    // else if(receive_data[1] == '1')
+    // {
+    //   if(receive_data[0] == '0')
+    //   {
+    //     LED1_ON();
+    //   }
+    //   else if(receive_data[0] == '1')
+    //   {
+    //     LED2_ON();
+    //   }
+    // }
+
+    /*
+     *方法二
+     *switch语句实现
+     *0一般是关
+     *1一般是开
+    */
+    switch(receive_data[1])
     {
-      state = GPIO_PIN_RESET; //PF9 -- PF10
-    }
-    if(receive_data[0] == '0')
-    {
-      HAL_GPIO_WritePin(GPIOF, LED1_Pin, state);
-    }
-    else if(receive_data[0] == '1')
-    {
-      HAL_GPIO_WritePin(GPIOF, LED2_Pin, state);
+      case '0':
+      {
+        if(receive_data[0] == '0')
+        {
+          LED1_OFF();
+        }
+        else if(receive_data[0] == '1')
+        {
+          LED2_OFF();
+        }
+      }
+      case '1':
+      {
+        if(receive_data[1] == '0')
+        {
+          LED1_ON();
+        }
+        else if(receive_data[1] == '1')
+        {
+          LED2_ON();
+        }
+      }
     }
     /* USER CODE END WHILE */
 
