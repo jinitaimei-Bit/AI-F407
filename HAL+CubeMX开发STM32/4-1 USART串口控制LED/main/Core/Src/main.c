@@ -23,9 +23,9 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "LED.h"
-#include "KEY.h"
-#include "Buzzer.h"
+#include "bsp_led.h"
+#include "bsp_key.h"
+#include "bsp_buzzer.h"
 #include "string.h"
 /* USER CODE END Includes */
 
@@ -162,31 +162,35 @@ int main(void)
      *0一般是关
      *1一般是开
     */
-    switch(receive_data[1])
-    {
-      case '0':
-      {
-        if(receive_data[0] == '0')
-        {
-          LED1_OFF();
-        }
-        else if(receive_data[0] == '1')
-        {
-          LED2_OFF();
-        }
-      }
-      case '1':
-      {
-        if(receive_data[1] == '0')
-        {
-          LED1_ON();
-        }
-        else if(receive_data[1] == '1')
-        {
-          LED2_ON();
-        }
-      }
-    }
+    // switch(receive_data[1])
+    // {
+    //   case '0':
+    //   {
+    //     if(receive_data[0] == '0')
+    //     {
+    //       LED1_OFF();
+    //     }
+    //     else if(receive_data[0] == '1')
+    //     {
+    //       LED2_OFF();
+    //     }
+    //     break;
+    //   }
+    //   case '1':
+    //   {
+    //     if(receive_data[0] == '0')
+    //     {
+    //       LED1_ON();
+    //     }
+    //     else if(receive_data[0] == '1')
+    //     {
+    //       LED2_ON();
+    //     }
+    //     break;
+    //   }
+    //   default:
+    //   break;
+    // }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */

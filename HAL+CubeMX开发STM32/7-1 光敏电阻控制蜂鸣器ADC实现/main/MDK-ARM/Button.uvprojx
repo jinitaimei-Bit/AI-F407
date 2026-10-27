@@ -661,44 +661,44 @@
           <GroupName>Hardware</GroupName>
           <Files>
             <File>
-              <FileName>LED.c</FileName>
+              <FileName>bsp_led.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Hardware\LED.c</FilePath>
+              <FilePath>..\Hardware\bsp_led.c</FilePath>
             </File>
             <File>
-              <FileName>LED.h</FileName>
+              <FileName>bsp_led.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\Hardware\LED.h</FilePath>
+              <FilePath>..\Hardware\bsp_led.h</FilePath>
             </File>
             <File>
-              <FileName>KEY.c</FileName>
+              <FileName>bsp_key.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Hardware\KEY.c</FilePath>
+              <FilePath>..\Hardware\bsp_key.c</FilePath>
             </File>
             <File>
-              <FileName>KEY.h</FileName>
+              <FileName>bsp_key.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\Hardware\KEY.h</FilePath>
+              <FilePath>..\Hardware\bsp_key.h</FilePath>
             </File>
             <File>
-              <FileName>Buzzer.c</FileName>
+              <FileName>bsp_buzzer.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Hardware\Buzzer.c</FilePath>
+              <FilePath>..\Hardware\bsp_buzzer.c</FilePath>
             </File>
             <File>
-              <FileName>Buzzer.h</FileName>
+              <FileName>bsp_buzzer.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\Hardware\Buzzer.h</FilePath>
+              <FilePath>..\Hardware\bsp_buzzer.h</FilePath>
             </File>
             <File>
-              <FileName>LightSensor.c</FileName>
+              <FileName>bsp_light_sensor.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Hardware\LightSensor.c</FilePath>
+              <FilePath>..\Hardware\bsp_light_sensor.c</FilePath>
             </File>
             <File>
-              <FileName>LightSensor.h</FileName>
+              <FileName>bsp_light_sensor.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\Hardware\LightSensor.h</FilePath>
+              <FilePath>..\Hardware\bsp_light_sensor.h</FilePath>
             </File>
           </Files>
         </Group>

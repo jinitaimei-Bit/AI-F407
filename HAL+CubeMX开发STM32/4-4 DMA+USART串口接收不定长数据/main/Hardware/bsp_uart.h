@@ -1,0 +1,8 @@
+#ifndef __BSP_UART_H__
+#define __BSP_UART_H__
+
+#include "main.h"
+
+extern uint8_t receive_data[50];
+
+#endif

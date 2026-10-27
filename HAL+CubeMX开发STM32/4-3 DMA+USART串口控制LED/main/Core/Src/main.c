@@ -24,10 +24,11 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "LED.h"
-#include "KEY.h"
-#include "Buzzer.h"
+#include "bsp_led.h"
+#include "bsp_key.h"
+#include "bsp_buzzer.h"
 #include "string.h"
+#include "bsp_uart.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -63,30 +64,7 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
-{
-  // HAL_UART_Transmit_IT(&huart1, receive_data, 2);
 
-  /*使用DMA --- IT改为DMA*/
-   HAL_UART_Transmit_DMA(&huart1, receive_data, 2);
-  GPIO_PinState state = GPIO_PIN_SET;
-  if(receive_data[1] == '0')
-  {
-    state = GPIO_PIN_RESET;
-  }
-  if(receive_data[0] == '0')
-  {
-    HAL_GPIO_WritePin(GPIOF, LED1_Pin, state);
-  }
-  else if(receive_data[0] == '1')
-  {
-    HAL_GPIO_WritePin(GPIOF, LED2_Pin, state);
-  }
-
-  //为下一次再次开启接收中断
-  // HAL_UART_Receive_IT(&huart1, receive_data, 2);
-  HAL_UART_Receive_DMA(&huart1, receive_data, 2);
-}
 /* USER CODE END 0 */
 
 /**
