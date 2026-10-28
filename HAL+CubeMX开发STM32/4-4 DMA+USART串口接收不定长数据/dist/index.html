@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#15211f">
+  <meta name="description" content="STM32F407ZGT6、HAL 与 CubeMX 的 I²C 中文实战课：看懂时序、完成 AT24C02 读写，并用 2 道编程题巩固。">
+  <title>I²C 一帧通｜STM32F407 HAL + CubeMX 实战课</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2315211f'/%3E%3Cpath d='M12 22h40M12 42h40' stroke='%23f3c969' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='22' cy='22' r='5' fill='%23e85d3f'/%3E%3Ccircle cx='42' cy='42' r='5' fill='%23147d74'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到课程内容</a>
+  <div class="reading-progress" aria-hidden="true"><span id="readingProgress"></span></div>
+
+  <header class="topbar">
+    <a class="brand" href="#learn" aria-label="I²C Lab 首页">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
+      <span>I²C LAB</span>
+    </a>
+    <nav class="desktop-nav" aria-label="课程章节">
+      <a class="nav-link" href="#protocol">01 原理</a>
+      <a class="nav-link" href="#case">02 实战</a>
+      <a class="nav-link" href="#practice">03 练习</a>
+    </nav>
+    <span class="board-tag">STM32F407ZGT6</span>
+  </header>
+
+  <main id="main">
+    <section class="hero section-shell" id="learn" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span>HAL + CubeMX</span> 嵌入式通信课 · 04</p>
+        <h1 id="hero-title">两根线，读懂<br>一整帧 <em>I²C。</em></h1>
+        <p class="hero-intro">不背寄存器，也不只调库。从 SDA 的一次下降沿开始，到 AT24C02 真正返回 <code>0x5A</code>，把每个时钟周期看明白。</p>
+        <div class="hero-meta" aria-label="课程信息">
+          <span>约 15 分钟</span>
+          <span>100 kHz 标准模式</span>
+          <span>2 道编程题</span>
+        </div>
+        <a class="primary-link" href="#protocol">开始看时序 <span aria-hidden="true">↓</span></a>
+      </div>
+
+      <div class="analyzer" id="analyzer">
+        <div class="analyzer-head">
+          <div>
+            <span class="live-dot" aria-hidden="true"></span>
+            <span class="analyzer-label">FRAME VIEW</span>
+          </div>
+          <span>I2C1 · Write 0x5A</span>
+        </div>
+        <div class="scope-wrap" tabindex="0" aria-label="I²C 写入时序图，可横向滚动">
+          <svg id="waveform" class="waveform" viewBox="0 0 760 220" role="img" aria-labelledby="waveTitle waveDesc">
+            <title id="waveTitle">AT24C02 单字节写入时序</title>
+            <desc id="waveDesc">起始条件后发送器件地址与写位、寄存器地址 0x00、数据 0x5A，最后发送停止条件。</desc>
+          </svg>
+        </div>
+        <div class="frame-readout" aria-live="polite">
+          <span class="step-count" id="stepCount">01 / 08</span>
+          <div>
+            <strong id="stepTitle">START：主机发起通信</strong>
+            <p id="stepText">SCL 保持高电平时，SDA 从高变低。所有从机开始监听地址。</p>
+          </div>
+        </div>
+        <div class="analyzer-controls">
+          <button class="icon-button" id="prevStep" type="button" aria-label="上一步">←</button>
+          <button class="play-button" id="playFrame" type="button"><span aria-hidden="true">▶</span> 播放一帧</button>
+          <button class="icon-button" id="nextStep" type="button" aria-label="下一步">→</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="outcomes section-shell" aria-label="学习目标">
+      <p>学完这节课，你能</p>
+      <ul>
+        <li><span>01</span>辨认 START、STOP、ACK 与数据位</li>
+        <li><span>02</span>用 CubeMX 配置 I²C，并调用 HAL 收发</li>
+        <li><span>03</span>定位地址、上拉与写周期导致的常见故障</li>
+      </ul>
+    </section>
+
+    <section class="lesson section-shell" id="protocol" aria-labelledby="protocol-title">
+      <div class="section-heading">
+        <p class="chapter">01 / PROTOCOL</p>
+        <h2 id="protocol-title">先别调库，先看懂总线</h2>
+        <p>I²C（Inter-Integrated Circuit）是一种同步、半双工的两线串行总线，支持多主机与多从机。本课采用最常见的“一主一从”：STM32 是主机，AT24C02 是从机。</p>
+      </div>
+
+      <div class="wire-grid">
+        <article class="wire-card sda-card">
+          <div class="wire-name"><span>SDA</span><small>Serial Data</small></div>
+          <p>数据线。地址、寄存器、数据和 ACK 都走这里；通信方向会在一帧内改变。</p>
+          <span class="wire-caption">双向传输</span>
+        </article>
+        <article class="wire-card scl-card">
+          <div class="wire-name"><span>SCL</span><small>Serial Clock</small></div>
+          <p>时钟线。本课由 STM32 提供节拍；从机可通过拉低 SCL 做时钟延展。</p>
+          <span class="wire-caption">同步采样</span>
+        </article>
+      </div>
+
+      <div class="concept-split">
+        <article class="open-drain-card">
+          <p class="mini-label">为什么必须有上拉电阻？</p>
+          <h3>设备只会“拉低”，不会主动“推高”</h3>
+          <div class="bus-diagram" aria-label="开漏总线与上拉电阻示意图">
+            <div class="pullup"><span>VCC</span><i></i><small>4.7 kΩ × 2</small></div>
+            <div class="bus-line"><span>SCL / SDA</span></div>
+            <div class="device-row">
+              <div class="device"><strong>STM32</strong><span>开漏输出</span></div>
+              <div class="device"><strong>AT24C02</strong><span>开漏输出</span></div>
+            </div>
+          </div>
+        </article>
+        <div class="key-note">
+          <span class="note-number">!</span>
+          <h3>释放总线 = 高电平</h3>
+          <p>开漏输出让多个设备可以共享同一根线而不发生推挽冲突。任一设备拉低，总线就是低；所有设备都释放，上拉电阻才把电平拉回高。</p>
+          <ul class="plain-list">
+            <li>没有上拉：高电平不可靠，通信可能完全失败。</li>
+            <li>阻值过大：上升沿过慢，高速时尤其明显。</li>
+            <li>阻值过小：低电平电流增大，增加器件负担。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="rules-block">
+        <div class="subsection-heading">
+          <p class="mini-label">三条硬规则</p>
+          <h3>波形一看就懂的判断方法</h3>
+        </div>
+        <ol class="rule-list">
+          <li>
+            <span class="rule-index">01</span>
+            <div><h4>传输数据：SCL 高时，SDA 必须稳定</h4><p>接收方在 SCL 高电平期间采样。发送方通常在 SCL 低电平期间改变 SDA。</p></div>
+          </li>
+          <li>
+            <span class="rule-index">02</span>
+            <div><h4>START / STOP：SCL 高时，SDA 允许跳变</h4><p>高→低是 START（S）；低→高是 STOP（P）。它们不是普通数据位。</p></div>
+          </li>
+          <li>
+            <span class="rule-index">03</span>
+            <div><h4>每 8 位后，第 9 个时钟确认</h4><p>接收方拉低 SDA 表示 ACK；保持高电平表示 NACK。读取最后一个字节后，主机应发送 NACK 再 STOP。</p></div>
+          </li>
+        </ol>
+      </div>
+
+      <div class="transaction-block">
+        <div class="subsection-heading">
+          <p class="mini-label">一帧不是一串“数据”</p>
+          <h3>写寄存器与读寄存器，顺序不同</h3>
+          <p>EEPROM、传感器等器件通常先接收一个“寄存器地址”，再进行数据读写。</p>
+        </div>
+        <div class="sequence-card">
+          <div class="sequence-head"><span class="sequence-tag write">WRITE</span><strong>向 0x00 写入 0x5A</strong></div>
+          <div class="sequence" aria-label="I²C 写寄存器顺序">
+            <span class="token control">S</span><span class="token">Addr + W</span><span class="token ack">ACK</span><span class="token">Reg 0x00</span><span class="token ack">ACK</span><span class="token data">Data 0x5A</span><span class="token ack">ACK</span><span class="token control">P</span>
+          </div>
+        </div>
+        <div class="sequence-card">
+          <div class="sequence-head"><span class="sequence-tag read">READ</span><strong>从 0x00 读取一个字节</strong></div>
+          <div class="sequence" aria-label="I²C 读寄存器顺序">
+            <span class="token control">S</span><span class="token">Addr + W</span><span class="token ack">ACK</span><span class="token">Reg 0x00</span><span class="token ack">ACK</span><span class="token restart">Sr</span><span class="token">Addr + R</span><span class="token ack">ACK</span><span class="token data">Data</span><span class="token">NACK</span><span class="token control">P</span>
+          </div>
+          <p class="sequence-note"><strong>Sr 是重复起始：</strong>主机不发 STOP，直接再发一次 START，避免读地址与读数据之间释放总线。HAL 的 <code>HAL_I2C_Mem_Read()</code> 会替你完成这段组合时序。</p>
+        </div>
+      </div>
+
+      <div class="address-lab">
+        <div class="address-copy">
+          <p class="mini-label">最容易踩的坑</p>
+          <h3>7 位地址 ≠ HAL 参数</h3>
+          <p>AT24C02 的 A2/A1/A0 接地时，数据手册写的是 7 位地址 <code>0x50</code>。HAL 的 F4 驱动要求地址参数左移 1 位，把 R/W 位所在的位置空出来。</p>
+          <div class="formula"><code>HAL_ADDR = 0x50 &lt;&lt; 1 = 0xA0</code></div>
+          <p class="fine-print">读方向线上地址字节为 <code>0xA1</code>，写方向为 <code>0xA0</code>；不要再把 <code>0xA0</code> 左移一次。</p>
+        </div>
+        <div class="address-tool">
+          <label for="addressRange">拖动 7 位从机地址</label>
+          <output id="addressValue" for="addressRange">0x50</output>
+          <input id="addressRange" type="range" min="0" max="127" value="80" step="1">
+          <div class="address-scale"><span>0x00</span><span>0x7F</span></div>
+          <dl class="address-results">
+            <div><dt>写地址字节</dt><dd id="writeAddress">0xA0</dd></div>
+            <div><dt>读地址字节</dt><dd id="readAddress">0xA1</dd></div>
+            <div><dt>HAL 地址参数</dt><dd id="halAddress">0xA0</dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <aside class="speed-note">
+        <span class="speed-value">100<small>kHz</small></span>
+        <div><h3>先用标准模式排通，再考虑提速</h3><p>I²C 常见标准模式为 100 kbit/s，快速模式为 400 kbit/s。实际可用速率还受总线电容、上拉电阻、走线和器件能力影响；示波器上“缓慢爬坡”的上升沿，往往就是总线负载的直观表现。</p></div>
+      </aside>
+    </section>
+
+    <section class="lesson case-section" id="case" aria-labelledby="case-title">
+      <div class="section-shell">
+        <div class="section-heading light-heading">
+          <p class="chapter">02 / HANDS-ON</p>
+          <h2 id="case-title">AT24C02：写进去，再读回来</h2>
+          <p>目标：STM32F407ZGT6 通过 I2C1 向 EEPROM 的 0x00 单元写入 0x5A，随后读回。用调试器观察变量，就能验证完整链路。</p>
+        </div>
+
+        <div class="lab-flow" aria-label="实验流程">
+          <span>接线</span><i>→</i><span>CubeMX</span><i>→</i><span>HAL 写入</span><i>→</i><span>等待写周期</span><i>→</i><span>读回验证</span>
+        </div>
+
+        <div class="hardware-grid">
+          <article class="hardware-card">
+            <p class="mini-label">01 · 硬件连接</p>
+            <h3>四根信号与电源线</h3>
+            <table class="wiring-table">
+              <thead><tr><th>AT24C02 模块</th><th>STM32F407ZGT6</th></tr></thead>
+              <tbody>
+                <tr><td>SCL</td><td>PB8 / I2C1_SCL</td></tr>
+                <tr><td>SDA</td><td>PB9 / I2C1_SDA</td></tr>
+                <tr><td>VCC</td><td>与模块规格匹配的 VCC</td></tr>
+                <tr><td>GND</td><td>GND（必须共地）</td></tr>
+              </tbody>
+            </table>
+            <p class="card-note">A2/A1/A0 与 WP 接地；SDA、SCL 各接约 4.7 kΩ 上拉到相同逻辑电源。若模块已带上拉，不要重复堆叠过多电阻。</p>
+          </article>
+          <article class="hardware-card warning-card">
+            <p class="mini-label">先检查，再上电</p>
+            <h3>让硬件问题止于软件之前</h3>
+            <ul class="check-list">
+              <li>开发板与模块必须共地。</li>
+              <li>确认模块供电与 IO 电平匹配，不盲目接入。</li>
+              <li>PB8 接 SCL，PB9 接 SDA，不要交叉。</li>
+              <li>WP 接地才允许写入 EEPROM。</li>
+              <li>记录 A2/A1/A0 电平，它们决定 7 位地址。</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="cubemx-block">
+          <div class="cubemx-steps">
+            <p class="mini-label">02 · CubeMX 配置</p>
+            <h3>只做这 5 步</h3>
+            <ol>
+              <li><span>1</span><div><strong>打开 I2C1</strong><p>Pinout &amp; Configuration → Connectivity → I2C1，模式选择 <code>I2C</code>。</p></div></li>
+              <li><span>2</span><div><strong>核对引脚</strong><p>PB8 = I2C1_SCL，PB9 = I2C1_SDA；以你的原理图为准。</p></div></li>
+              <li><span>3</span><div><strong>设置 100 kHz</strong><p>I2C Speed Mode 选 Standard Mode，Clock Speed 填 <code>100000</code>。</p></div></li>
+              <li><span>4</span><div><strong>保持 7 位寻址</strong><p>Addressing Mode 选 7-bit；本例不用配置本机从地址。</p></div></li>
+              <li><span>5</span><div><strong>生成代码</strong><p>阻塞式示例无需开启 I²C 中断或 DMA。确认工程时钟配置正常后 Generate Code。</p></div></li>
+            </ol>
+          </div>
+          <div class="config-sheet" aria-label="CubeMX 参数核对单">
+            <div class="config-head"><span>PARAMETER CHECK</span><span>I2C1</span></div>
+            <dl>
+              <div><dt>Mode</dt><dd>I2C</dd></div>
+              <div><dt>SCL / SDA</dt><dd>PB8 / PB9</dd></div>
+              <div><dt>Speed Mode</dt><dd>Standard</dd></div>
+              <div><dt>Clock Speed</dt><dd>100000 Hz</dd></div>
+              <div><dt>Addressing</dt><dd>7-bit</dd></div>
+              <div><dt>Interrupt / DMA</dt><dd>Disabled</dd></div>
+            </dl>
+            <div class="config-foot">生成后应出现 <code>I2C_HandleTypeDef hi2c1;</code></div>
+          </div>
+        </div>
+
+        <div class="code-lab">
+          <div class="code-intro">
+            <p class="mini-label">03 · HAL 代码</p>
+            <h3>写入、等待、读回</h3>
+            <p>把变量与宏放入对应 USER CODE 区域，避免 CubeMX 重新生成时被覆盖。主程序在完成 <code>MX_I2C1_Init()</code> 后执行。</p>
+            <div class="expected-result"><span>预期结果</span><strong>status == HAL_OK</strong><strong>rx == 0x5A</strong></div>
+            <p class="fine-print">AT24C02 内部写周期通常需要数毫秒。写入后等待 5 ms 再读；不要省略等待，也不要用高频空循环替代器件手册要求。</p>
+          </div>
+          <div class="code-window">
+            <div class="code-toolbar"><span><i></i><i></i><i></i></span><strong>main.c · USER CODE</strong><button class="copy-button" type="button">复制代码</button></div>
+            <pre><code>/* USER CODE BEGIN PV */
+#define AT24C02_ADDR  (0x50 &lt;&lt; 1)
+/* USER CODE END PV */
+
+/* USER CODE BEGIN 1 */
+uint8_t tx = 0x5A;
+uint8_t rx = 0;
+HAL_StatusTypeDef status;
+/* USER CODE END 1 */
+
+/* USER CODE BEGIN 2 */
+status = HAL_I2C_Mem_Write(
+    &amp;hi2c1, AT24C02_ADDR, 0x00,
+    I2C_MEMADD_SIZE_8BIT, &amp;tx, 1, 100);
+
+if (status == HAL_OK)
+{
+    HAL_Delay(5);  /* 等待 EEPROM 内部写周期 */
+    status = HAL_I2C_Mem_Read(
+        &amp;hi2c1, AT24C02_ADDR, 0x00,
+        I2C_MEMADD_SIZE_8BIT, &amp;rx, 1, 100);
+}
+
+/* 在调试器中观察 status 与 rx */
+/* USER CODE END 2 */</code></pre>
+          </div>
+        </div>
+
+        <div class="api-block">
+          <div class="subsection-heading light-subheading">
+            <p class="mini-label">为什么选 Mem_Write / Mem_Read？</p>
+            <h3>“寄存器地址 + 数据”已经封装好了</h3>
+          </div>
+          <div class="api-grid">
+            <article><span class="api-mode">BLOCKING</span><h4>HAL_I2C_Mem_Write / Read</h4><p>函数等待操作结束才返回，最适合先验证硬件和协议。最后一个参数是超时毫秒数。</p></article>
+            <article><span class="api-mode">INTERRUPT</span><h4>HAL_I2C_Mem_*_IT</h4><p>非阻塞，由中断推进状态机，完成后进入回调。需要使能事件与错误中断。</p></article>
+            <article><span class="api-mode">DMA</span><h4>HAL_I2C_Mem_*_DMA</h4><p>适合较大量数据，减少 CPU 搬运。需要配置 DMA 流、方向与中断；不是本例的必要条件。</p></article>
+          </div>
+        </div>
+
+        <div class="debug-block">
+          <div class="subsection-heading light-subheading">
+            <p class="mini-label">04 · 排障清单</p>
+            <h3>没有读回 0x5A？按症状查</h3>
+          </div>
+          <div class="debug-table-wrap">
+            <table class="debug-table">
+              <thead><tr><th>现象</th><th>优先检查</th><th>判断方法</th></tr></thead>
+              <tbody>
+                <tr><td>写、读都超时</td><td>接线、共地、上拉、引脚映射</td><td>空闲时 SDA/SCL 都应为高；扫描地址是否应答</td></tr>
+                <tr><td>返回 HAL_ERROR</td><td>地址是否重复左移、器件是否 NACK</td><td>确认使用 <code>0x50 &lt;&lt; 1</code>，核对 A0~A2</td></tr>
+                <tr><td>读回旧值或 0xFF</td><td>WP、写周期、存储单元地址</td><td>WP 接地；写后等待 5 ms；读写都用 0x00</td></tr>
+                <tr><td>低速能用，高速失败</td><td>上拉、总线电容、走线</td><td>先回到 100 kHz；观察上升沿是否过慢</td></tr>
+                <tr><td>重新生成后代码消失</td><td>代码是否写在 USER CODE 区域</td><td>把用户代码放回配对注释之间</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="lesson section-shell practice-section" id="practice" aria-labelledby="practice-title">
+      <div class="section-heading">
+        <p class="chapter">03 / PRACTICE</p>
+        <h2 id="practice-title">两道编程题，确认你真的会了</h2>
+        <p>先独立写出代码，再展开参考答案。默认已经生成 <code>hi2c1</code>，使用 100 kHz 阻塞式 HAL API。</p>
+      </div>
+
+      <article class="exercise">
+        <div class="exercise-head">
+          <span class="exercise-number">01</span>
+          <div><p class="mini-label">地址与 ACK · 基础</p><h3>实现一个 I²C 地址扫描器</h3></div>
+          <span class="difficulty">★★☆</span>
+        </div>
+        <div class="exercise-body">
+          <div class="question">
+            <h4>题目要求</h4>
+            <p>遍历可用地址 <code>0x08 ~ 0x77</code>，使用 <code>HAL_I2C_IsDeviceReady()</code> 检测应答。把应答设备的 <strong>7 位地址</strong>依次存入数组，并返回设备数量。</p>
+            <ul>
+              <li>函数原型：<code>uint8_t I2C_Scan(uint8_t *found, uint8_t capacity)</code></li>
+              <li>每个地址尝试 2 次，单次超时 20 ms。</li>
+              <li>数组达到 <code>capacity</code> 后停止，不能越界。</li>
+              <li>数组里保存 <code>0x50</code> 这种 7 位地址，不是 HAL 左移后的值。</li>
+            </ul>
+          </div>
+          <details class="answer">
+            <summary><span>查看参考答案</span><i aria-hidden="true">＋</i></summary>
+            <div class="answer-content">
+              <p>只有调用 API 时才左移，保存结果时仍使用原始 7 位地址。</p>
+              <div class="code-window light-code">
+                <div class="code-toolbar"><strong>I2C_Scan.c</strong><button class="copy-button" type="button">复制代码</button></div>
+                <pre><code>uint8_t I2C_Scan(uint8_t *found, uint8_t capacity)
+{
+    uint8_t addr;
+    uint8_t count = 0;
+
+    for (addr = 0x08; addr &lt;= 0x77; addr++)
+    {
+        if (count &gt;= capacity)
+        {
+            break;
+        }
+
+        if (HAL_I2C_IsDeviceReady(
+                &amp;hi2c1, (uint16_t)(addr &lt;&lt; 1),
+                2, 20) == HAL_OK)
+        {
+            found[count] = addr;
+            count++;
+        }
+    }
+
+    return count;
+}</code></pre>
+              </div>
+              <p class="answer-point"><strong>自测：</strong>接入地址为 0x50 的 AT24C02，数组中应出现 0x50；断开 SDA 后不应仍报告该地址。</p>
+            </div>
+          </details>
+        </div>
+      </article>
+
+      <article class="exercise">
+        <div class="exercise-head">
+          <span class="exercise-number">02</span>
+          <div><p class="mini-label">多字节与写周期 · 进阶</p><h3>保存并读取一个 32 位计数器</h3></div>
+          <span class="difficulty">★★★</span>
+        </div>
+        <div class="exercise-body">
+          <div class="question">
+            <h4>题目要求</h4>
+            <p>AT24C02 的 0x10 单元开始存放一个 <code>uint32_t</code>。实现写入与读取两个函数，按<strong>小端顺序</strong>保存 4 个字节，并通过返回值报告 HAL 操作结果。</p>
+            <ul>
+              <li>写入函数：<code>HAL_StatusTypeDef EEPROM_SaveCounter(uint32_t value)</code></li>
+              <li>读取函数：<code>HAL_StatusTypeDef EEPROM_LoadCounter(uint32_t *value)</code></li>
+              <li>写入调用成功后等待 5 ms，再返回结果。</li>
+              <li>写入 <code>0x12345678</code> 后读回，数值必须完全一致。</li>
+            </ul>
+          </div>
+          <details class="answer">
+            <summary><span>查看参考答案</span><i aria-hidden="true">＋</i></summary>
+            <div class="answer-content">
+              <p>低地址先存低字节：0x10~0x13 依次为 78、56、34、12。读取时按相同顺序还原。</p>
+              <div class="code-window light-code">
+                <div class="code-toolbar"><strong>EEPROM_Counter.c</strong><button class="copy-button" type="button">复制代码</button></div>
+                <pre><code>#define AT24C02_ADDR  (0x50 &lt;&lt; 1)
+#define COUNTER_ADDR  0x10
+
+HAL_StatusTypeDef EEPROM_SaveCounter(uint32_t value)
+{
+    uint8_t data[4];
+    HAL_StatusTypeDef status;
+
+    data[0] = (uint8_t)(value &amp; 0xFF);
+    data[1] = (uint8_t)((value &gt;&gt; 8) &amp; 0xFF);
+    data[2] = (uint8_t)((value &gt;&gt; 16) &amp; 0xFF);
+    data[3] = (uint8_t)((value &gt;&gt; 24) &amp; 0xFF);
+
+    status = HAL_I2C_Mem_Write(
+        &amp;hi2c1, AT24C02_ADDR, COUNTER_ADDR,
+        I2C_MEMADD_SIZE_8BIT, data, 4, 100);
+
+    if (status == HAL_OK)
+    {
+        HAL_Delay(5);
+    }
+
+    return status;
+}
+
+HAL_StatusTypeDef EEPROM_LoadCounter(uint32_t *value)
+{
+    uint8_t data[4];
+    HAL_StatusTypeDef status;
+
+    status = HAL_I2C_Mem_Read(
+        &amp;hi2c1, AT24C02_ADDR, COUNTER_ADDR,
+        I2C_MEMADD_SIZE_8BIT, data, 4, 100);
+
+    if (status == HAL_OK)
+    {
+        *value = (uint32_t)data[0]
+               | ((uint32_t)data[1] &lt;&lt; 8)
+               | ((uint32_t)data[2] &lt;&lt; 16)
+               | ((uint32_t)data[3] &lt;&lt; 24);
+    }
+
+    return status;
+}</code></pre>
+              </div>
+              <p class="answer-point"><strong>自测：</strong>保存 0x12345678，断电重启后读取；再测试 0 和 0xFFFFFFFF，确认移位与字节顺序正确。</p>
+            </div>
+          </details>
+        </div>
+      </article>
+
+      <div class="finish-card">
+        <div><p class="mini-label">DONE / 课后自测</p><h3>不看答案，能否讲清这 4 件事？</h3></div>
+        <ol>
+          <li>为什么 START 不会被当成普通数据？</li>
+          <li>为什么 0x50 在 HAL 中要写成 0x50 &lt;&lt; 1？</li>
+          <li>为什么读寄存器常用重复起始 Sr？</li>
+          <li>为什么 EEPROM 写完不能立刻读？</li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="section-shell">
+      <div class="brand footer-brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i></span><span>I²C LAB</span></div>
+      <p>STM32F407ZGT6 · HAL · CubeMX<br>把每一个 ACK，都变成真正的理解。</p>
+      <a href="#learn">回到顶部 ↑</a>
+    </div>
+  </footer>
+
+  <nav class="mobile-dock" aria-label="移动端课程章节">
+    <a href="#protocol"><span>01</span>原理</a>
+    <a href="#case"><span>02</span>实战</a>
+    <a href="#practice"><span>03</span>练习</a>
+  </nav>
+</body>
+</html>
