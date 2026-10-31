@@ -87,14 +87,14 @@
 <section class="content-section section-anchor" id="map">
   <div class="section-heading">
   <div class="chapter-number">00</div>
-  <div><p class="eyebrow">START HERE / ONE MODEL</p><h2>先建立一张地图：TIM 的四条路，都从同一个计数器出发</h2><p>TIM 看起来有很多模式，其实只是在同一个“时钟 → PSC → CNT → ARR”的计数器上，接了四种不同的“出口”。先把这张图画出来，后面的寄存器就不会散。</p></div>
+  <div><p class="eyebrow">START HERE / ONE MODEL</p><h2>一张地图：TIM 的四条路，都从同一个计数器出发</h2><p>TIM 看起来有很多模式，其实只是在同一个“时钟 → PSC → CNT → ARR”的计数器上，接了四种不同的“出口”。先把这张图画出来，后面的寄存器就不会散。</p></div>
 </div>
   <div class="section-goal">
   <span class="goal-mark">◎</span>
   <div><strong>本节目标</strong><p>知道 PSC、CNT、ARR、CCR 各自管什么，并能说出“中断、PWM、输入捕获、编码器”分别用了哪条出口。</p></div>
 </div>
 
-  <div class="callout important"><span class="callout-mark">1</span><div><strong>一句话抓住 TIM</strong><p><b>PSC</b> 决定“数多快”，<b>ARR</b> 决定“数到哪”，<b>CNT</b> 是当前数到几，<b>CCR</b> 是“比较/捕获”的参考值。更新事件、PWM、输入捕获、编码器，都是这四个数的不同组合。</p></div></div>
+  <div class="callout important"><span class="callout-mark">1</span><div><strong>一句话抓住 TIM</strong><p><b>PSC</b> 决定“数多快”，<b>ARR</b> 决定“数到哪”，<b>CNT</b> 是当前数到几，<b>CCR</b> 是 PWM/捕获的“比较或锁存”参考值。更新中断、PWM、输入捕获、编码器，都是在这套计数器结构上接不同的出口。</p></div></div>
 
   <div class="mode-map"><div class="mode-item" data-mode="UPDATE"><h3>定时中断</h3><p>CNT 数到 ARR → 更新事件 → 中断。用来建立固定节拍，例如 10 ms 控制周期。</p><code>TIM_IT_Update / HAL_TIM_Base_Start_IT</code></div><div class="mode-item" data-mode="PWM"><h3>PWM 输出</h3><p>CNT 与 CCR 比较 → 引脚翻转。ARR 管频率，CCR 管占空比。</p><code>TIM_OCxInit / HAL_TIM_PWM_Start</code></div><div class="mode-item" data-mode="CAPTURE"><h3>输入捕获</h3><p>外部边沿到来 → 把 CNT 锁存进 CCR。用两次捕获算周期/高电平。</p><code>TIM_ICInit / HAL_TIM_IC_Start</code></div><div class="mode-item" data-mode="ENCODER"><h3>编码器接口</h3><p>A/B 两相边沿 → 硬件自动 CNT++/--。直接得到位置和方向。</p><code>TIM_EncoderInterfaceConfig / HAL_TIM_Encoder_Start</code></div></div>
 

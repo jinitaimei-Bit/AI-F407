@@ -147,15 +147,22 @@
   });
 
   async function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return;
+      }
+    } catch {
+      /* Fall through to the legacy copy path. */
     }
     const textarea = document.createElement("textarea");
     textarea.value = text;
     textarea.style.position = "fixed";
+    textarea.style.top = "0";
+    textarea.style.left = "0";
     textarea.style.opacity = "0";
     document.body.appendChild(textarea);
+    textarea.focus();
     textarea.select();
     const copied = document.execCommand("copy");
     textarea.remove();
@@ -173,7 +180,12 @@
         await copyText(code.textContent);
         button.textContent = "已复制";
       } catch {
-        button.textContent = "复制失败";
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        button.textContent = "已选中";
       }
       window.setTimeout(() => { button.textContent = original; }, 1600);
     });

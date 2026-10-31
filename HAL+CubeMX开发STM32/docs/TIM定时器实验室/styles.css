@@ -604,7 +604,6 @@ pre code { font-family: var(--mono); }
   .tab-panel[hidden] { display: block; }
 }
 
-
 /* ============================================================
    TIM Lab v2 — content additions
    Keeps the original design tokens and components; adds:
@@ -913,7 +912,7 @@ pre code { font-family: var(--mono); }
   font-size: clamp(34px, 3.8vw, 54px);
   line-height: 1.14;
 }
-.section-heading > div:last-child { max-width: 900px; }
+.section-heading > div:last-child { max-width: 1000px; }
 .section-heading h2 {
   font-size: clamp(28px, 2.8vw, 38px);
   line-height: 1.25;
@@ -921,4 +920,10 @@ pre code { font-family: var(--mono); }
 @media (max-width: 640px) {
   .hero h1 { font-size: 34px; }
   .section-heading h2 { font-size: 26px; }
+  .pwm-chart, .capture-visual, .encoder-visual {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .pwm-chart svg { min-width: 560px; }
+  .capture-visual svg, .encoder-visual svg { min-width: 680px; }
 }

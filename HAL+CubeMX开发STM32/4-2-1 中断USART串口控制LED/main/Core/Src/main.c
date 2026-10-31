@@ -50,9 +50,8 @@
 
 /* USER CODE BEGIN PV */
 
-// static uint8_t KeyNum = 0;
-// static uint8_t i = 0;
-static uint8_t receive_data[2];
+uint8_t my_cmd[RX_LINE_MAX];
+
 
 /* USER CODE END PV */
 
@@ -101,10 +100,8 @@ int main(void)
   MX_USART1_UART_Init();
   
   /* USER CODE BEGIN 2 */
-
-  HAL_UART_Receive_IT(&huart1, receive_data, 2);
 	
-	// char message[] = "Hello world";
+	UART_Init(&huart1);
   
   /* USER CODE END 2 */
 
@@ -112,7 +109,37 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    
+		
+		/*
+		 * @注意: 不能用全部改成独立 if + strcmp 的方式来实现一条指令控制多个设备。
+		 * @原因: strcmp 要求两段字符串完全一致（包括长度和每个字符）。
+     *        例如：my_cmd 接收到了 "LED1 ON LED2 ON" (末尾已替换为\0)
+     * 				此时 strcmp(my_cmd, "LED2 ON") 的返回值不会是 0，因为前者比后者长，
+     * 				且前几个字符不匹配。
+		 * @解决: 若要实现包含匹配，需使用 strstr(my_cmd, "LED2 ON") != NULL。
+		 */
+		
+//    if(UART_ReadCmd(my_cmd) == 1)
+//		{
+//			if(strcmp((char *)my_cmd, "LED1 ON") == 0)
+//			{
+//				LED1_ON();
+//			}
+//			else if(strcmp((char *)my_cmd, "LED1 OFF") == 0)
+//			{
+//				LED1_OFF();
+//			}
+//			else if(strcmp((char *)my_cmd, "LED2 ON") == 0)
+//			{
+//				LED2_ON();
+//			}
+//			else if(strcmp((char *)my_cmd, "LED2 OFF") == 0)
+//			{
+//				LED2_OFF();
+//			}
+//		}
+
+		
     
     
     

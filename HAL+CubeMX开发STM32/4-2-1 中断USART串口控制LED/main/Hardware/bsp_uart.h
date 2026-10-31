@@ -3,24 +3,11 @@
 
 #include "main.h"
 
-#define RX_BUFFER_SIZE 100
-
-
-typedef struct
-{
-	uint8_t  rx_buf[RX_BUFFER_SIZE];
-	uint16_t rx_len;
-	uint8_t  rx_flag;
-} UART_RxBuffer_t;
-
-extern UART_RxBuffer_t g_uart1_rx;
+#define RX_LINE_MAX 64
 
 void UART_Init(UART_HandleTypeDef *huart);
 
-void Printf(UART_HandleTypeDef * huart, const char *format, ...);
-
-void UART_CommandHandler(UART_HandleTypeDef *huart, uint8_t *rx_data, uint16_t rx_len);
-
+uint8_t UART_ReadCmd(uint8_t *cmd_buf);
 
 
 #endif
