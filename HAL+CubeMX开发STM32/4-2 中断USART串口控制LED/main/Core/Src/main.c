@@ -50,9 +50,7 @@
 
 /* USER CODE BEGIN PV */
 
-// static uint8_t KeyNum = 0;
-// static uint8_t i = 0;
-static uint8_t receive_data[2];
+
 
 /* USER CODE END PV */
 
@@ -99,12 +97,13 @@ int main(void)
   MX_GPIO_Init();
   MX_DMA_Init();
   MX_USART1_UART_Init();
+	
   
   /* USER CODE BEGIN 2 */
-
-  HAL_UART_Receive_IT(&huart1, receive_data, 2);
 	
-	// char message[] = "Hello world";
+	UART_Init(&huart1);
+	
+	uint8_t my_cmd[2];
   
   /* USER CODE END 2 */
 
@@ -112,7 +111,25 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    
+    if(UART_ReadCmd(my_cmd) == 1)
+		{
+			if(my_cmd[0] == '0' && my_cmd[1] == '1')
+			{
+				LED1_OFF();
+			}
+			else if(my_cmd[0] == '0' && my_cmd[1] == '2')
+			{
+				LED2_OFF();
+			}
+			else if(my_cmd[0] == '1' && my_cmd[1] == '1')
+			{
+				LED1_ON();
+			}
+			else if(my_cmd[0] == '1' && my_cmd[1] == '2')
+			{
+				LED2_ON();
+			}
+		}
     
     
     

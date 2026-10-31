@@ -3,9 +3,10 @@
 
 #include "main.h"
 
-extern uint8_t receive_data[2];
+void UART_Init(UART_HandleTypeDef *huart); //初始化串口模块
 
-
+//用于主循环读取数据
+uint8_t UART_ReadCmd(uint8_t *cmd_buf);
 
 
 #endif

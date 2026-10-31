@@ -3,7 +3,7 @@
 
 #include "main.h"
 
-extern uint8_t receive_data[64];
-extern volatile uint16_t receive_length;
+extern uint8_t re_data[64];
+extern volatile uint16_t re_length;
 
 #endif
