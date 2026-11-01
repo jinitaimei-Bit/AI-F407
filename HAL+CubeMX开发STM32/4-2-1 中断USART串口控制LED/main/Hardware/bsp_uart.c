@@ -8,7 +8,7 @@ static volatile uint8_t rx_flag = 0;		//标志位
 static UART_HandleTypeDef *huart_uart1;
 
 /*
- *@初始化串口函数（中断版）
+ * @初始化串口函数（中断版）
  */
 void UART_Init(UART_HandleTypeDef *huart)
 {
@@ -18,7 +18,7 @@ void UART_Init(UART_HandleTypeDef *huart)
 }
 
 /*
- *@中断服务函数
+ * @中断服务函数
  */
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
@@ -28,9 +28,12 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 		{
 			if(rx_data == '\r' || rx_data == '\n')
 			{
-				rx_buffer[rx_len] = '\n';
-				rx_flag = 1;
-				rx_len = 0;
+				if(rx_len > 0) //必须判断长度是否大于0，即是否接到有效数据
+				{
+					rx_buffer[rx_len] = '\n';
+					rx_flag = 1;
+					rx_len = 0;
+				}
 			}
 			else if(rx_len < RX_LINE_MAX - 1) //需要留一个字节给'\n'，即rx_buffer[rx_len]=rx_buffer[RX_LINE_MAX - 1] 
 			{
@@ -41,19 +44,19 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 				rx_len = 0;
 			}
 		}
-		HAL_UART_Receive_IT(huart_uart1, &rx_data, 1);
+		HAL_UART_Receive_IT(huart, &rx_data, 1);
 	}
 }
 
 /*
- *@主循环接口函数
+ * @主循环接口函数
  */
-uint8_t ReadCmd(uint8_t *cmd_buf)
+uint8_t UART_ReadCmd(uint8_t *cmd_buf)
 {
 	if(rx_flag)
 	{
 		__disable_irq();
-		memcmp(cmd_buf, rx_buffer, RX_LINE_MAX);
+		memcpy(cmd_buf, rx_buffer, RX_LINE_MAX);
 		rx_flag = 0;
 		__enable_irq();
 		return 1;

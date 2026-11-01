@@ -17,29 +17,34 @@ void UART_Init(UART_HandleTypeDef *huart)
 }
 
 /*
- *中断回调函数
+ * @中断回调函数
  */
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
 	if(huart->Instance == USART1)
 	{
-		memcmp(cmd, rx_data, 2);	//这里是把rx_data的数据存储在cmd里面，放止rx_data接收过快导致数据覆盖
-		cmd_flag = 1;
-		HAL_UART_Receive_IT(huart, rx_data, 2);	//这里接收数组是rx_data，cmd是用来存储的
+		if(!cmd_flag) //上一帧还没取走，不进入拷贝
+		{
+			memcpy(cmd, rx_data, 2);	//这里是把rx_data的数据存储在cmd里面，放止rx_data接收过快导致数据覆盖
+			cmd_flag = 1;
+			HAL_UART_Receive_IT(huart, rx_data, 2);	//这里接收数组是rx_data，cmd是用来存储的
+		}
 	}
 }
 
-//主循环读取的接口
+/*
+ * @主循环读取的接口
+ */
 uint8_t UART_ReadCmd(uint8_t *cmd_buf)
 {
-	if(!cmd_flag)
-		return 0;	//未读取到数据
-		
-	__disable_irq(); //关掉所有中断，防止数据被覆盖
-	cmd_buf[0] = cmd[0];
-	cmd_buf[1] = cmd[1];
-	cmd_flag = 0;
-	__enable_irq();
-	
-	return 1;	//读取到数据
+	if(cmd_flag)
+	{
+		__disable_irq(); //关掉所有中断，防止数据被覆盖
+		cmd_buf[0] = cmd[0];
+		cmd_buf[1] = cmd[1];
+		cmd_flag = 0;
+		__enable_irq();
+		return 1;	//读取到数据
+	}
+	return 0;
 }

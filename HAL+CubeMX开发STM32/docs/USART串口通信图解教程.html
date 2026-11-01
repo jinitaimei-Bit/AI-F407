@@ -710,6 +710,11 @@ svg .mono { font-family: "Cascadia Code", Consolas, monospace; }
       </div>
     </div>
 
+    <div class="callout tip">
+      <span class="ct">本文命名已按你现在的代码统一</span>
+      <p>接收变量一律用 <code>rx_data</code>：4-1 / 4-2 是 <code>rx_data[2]</code>，4-1-1 / 4-2-1 是单字节 <code>rx_data</code>；命令副本是 <code>cmd</code> + <code>cmd_flag</code>，整行缓存是 <code>rx_buffer</code> + <code>rx_len</code> + <code>rx_flag</code>。旧的接收变量名不再使用。</p>
+    </div>
+
     <div class="grid grid-3">
       <div class="card teal">
         <span class="tag teal">第 1 层</span>
@@ -737,9 +742,9 @@ svg .mono { font-family: "Cascadia Code", Consolas, monospace; }
       <table>
         <thead><tr><th>工程</th><th>核心 API</th><th>谁在搬字节</th><th>解决的问题</th><th>留下的问题</th></tr></thead>
         <tbody>
-          <tr><td><b>4-1</b> USART 控制 LED</td><td><code>HAL_UART_Transmit</code><br><code>HAL_UART_Receive</code></td><td>CPU 阻塞等待</td><td>先让串口通起来</td><td>主循环被卡死，只能收固定 2 字节</td></tr>
-          <tr><td><b>4-2</b> 中断 USART</td><td><code>HAL_UART_Receive_IT</code></td><td>CPU，每个字节一次中断</td><td>主循环不用等</td><td>固定长度；回调里还在抢同一个 buffer</td></tr>
-          <tr><td><b>4-2-1</b> 中断 + 行缓冲</td><td>1 字节中断 + <code>\n</code> 判断</td><td>CPU，每字节一次中断</td><td>能收不定长文本</td><td>字符串没结尾、发送 buffer 生命周期有 bug</td></tr>
+          <tr><td><b>4-1</b> USART 控制 LED</td><td><code>HAL_UART_Transmit</code><br><code>HAL_UART_Receive</code></td><td>CPU 阻塞等待</td><td>先让串口通起来</td><td>主循环被卡死；若还保留先发后收，会有“回声延迟”</td></tr>
+          <tr><td><b>4-2</b> 中断 USART</td><td><code>HAL_UART_Receive_IT</code><br><code>cmd</code> + <code>cmd_flag</code></td><td>CPU，每个字节一次中断</td><td>主循环用 <code>UART_ReadCmd()</code> 取命令</td><td><code>memcmp</code> 没复制；固定 2 字节；<code>cmd</code> 单缓冲</td></tr>
+          <tr><td><b>4-2-1</b> 中断 + 行缓冲</td><td>1 字节中断 + <code>rx_buffer</code></td><td>CPU，每字节一次中断</td><td>能收不定长文本</td><td><code>memcmp</code>、没有 <code>\0</code>、函数名不一致</td></tr>
           <tr><td><b>4-3</b> DMA + USART</td><td><code>HAL_UART_Receive_DMA</code></td><td>DMA 搬，CPU 收完成中断</td><td>体会 DMA 的“不用逐字节打扰”</td><td>只收固定 2 字节；2 字节用 DMA 其实不划算</td></tr>
           <tr><td><b>4-4</b> DMA 不定长</td><td><code>HAL_UARTEx_ReceiveToIdle_DMA</code></td><td>DMA + IDLE 事件</td><td>一帧多长都能截出来</td><td>回调里立刻重启，main 还没读就可能被覆盖</td></tr>
           <tr><td><b>4-4-1</b> 数据包</td><td>状态机 + 包头/包尾</td><td>中断或 DMA</td><td>把字节流变成“帧”</td><td>状态变量多、共享变量多，读起来容易懵</td></tr>
@@ -1013,11 +1018,11 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 
     <div class="callout warn">
       <span class="ct">一个非常常见的 bug</span>
-      <p>在函数里定义局部数组 <code>char tx[100]</code>，调用 <code>HAL_UART_Transmit_IT(huart, tx, len)</code> 后函数返回。中断/DMA 之后才去读 <code>tx</code>，但栈上的内容已经失效——发出去的是垃圾。你仓库的 <code>4-2-1</code> 里 <code>Printf()</code> 就有这个隐患，后面会逐行分析。</p>
+      <p>在函数里定义局部数组 <code>char tx[100]</code>，调用 <code>HAL_UART_Transmit_IT(huart, tx, len)</code> 后函数返回。中断/DMA 之后才去读 <code>tx</code>，但栈上的内容已经失效——发出去的是垃圾。你现在的 <code>4-2-1</code> 不发送，但 <code>ReadCmd()</code> 里的 <code>memcmp</code> 也是同一类问题：<b>看起来在复制，实际只是比较</b>。</p>
     </div>
 
-    <h3>为什么 4-2 的 <code>while(1)</code> 是空的？</h3>
-    <p>因为所有事情都塞进了回调：接收、回显、解析 LED 命令、重新挂号。主循环确实“没事干”。这在 demo 里能跑，但在真实项目里是坏结构：<strong>中断应该只负责搬字节和置标志，解析/业务放到 main</strong>。否则一旦回调里加了 <code>HAL_Delay</code>、<code>printf</code>、复杂 <code>memcpy</code>，就会拖慢所有中断，甚至丢字节。</p>
+    <h3>为什么 4-2 的 main 看起来也很短？</h3>
+    <p>因为你已经把“收”封进了 <code>UART_Init()</code> 和回调，把“取命令”封进了 <code>UART_ReadCmd()</code>；main 只剩初始化 + 轮询取命令。这是很好的分层雏形：<strong>中断只负责搬字节、置 <code>cmd_flag</code>，解析和点灯放到 main</strong>。如果反过来，把 <code>HAL_Delay</code>、<code>printf</code>、复杂 <code>memcpy</code> 塞进回调，就会拖慢所有中断，甚至丢字节。</p>
 
     <div class="analogy">
       <span class="label">一句话记住</span>
@@ -1327,7 +1332,7 @@ BRR = 整数部分 &lt;&lt; 4 | 小数部分
     <div class="ladder">
       <div class="rung"><div class="lvl">L0 · 4-1</div><div class="what"><b>阻塞收发 2 字节</b><span>先让串口通起来</span></div><div class="why">CPU 一直等；只能固定长度</div></div>
       <div class="rung"><div class="lvl">L1 · 4-2</div><div class="what"><b>中断收 2 字节</b><span>主循环自由</span></div><div class="why">每字节一次中断；回调要重新挂号</div></div>
-      <div class="rung"><div class="lvl">L2 · 4-2-1</div><div class="what"><b>1 字节中断 + 行缓冲</b><span>能收不定长文本</span></div><div class="why">字符串边界、buffer 生命周期</div></div>
+      <div class="rung"><div class="lvl">L2 · 4-2-1</div><div class="what"><b>1 字节中断 + 行缓冲</b><span>能收不定长文本</span></div><div class="why">memcmp、NUL、函数名</div></div>
       <div class="rung"><div class="lvl">L3 · 4-3</div><div class="what"><b>DMA 收 2 字节</b><span>体会“硬件搬字节”</span></div><div class="why">2 字节用 DMA 不划算；buffer 仍会撞车</div></div>
       <div class="rung hot"><div class="lvl">L4 · 4-4</div><div class="what"><b>DMA + IDLE 收不定长</b><span>一帧多长都能截</span></div><div class="why">回调立刻重启会覆盖；main 还没消费</div></div>
       <div class="rung"><div class="lvl">L5 · 4-4-1</div><div class="what"><b>状态机 + 数据包</b><span>把字节流变成“帧”</span></div><div class="why">共享变量多；要画状态图才读得懂</div></div>
@@ -1338,9 +1343,9 @@ BRR = 整数部分 &lt;&lt; 4 | 小数部分
       <table class="compact">
         <thead><tr><th>工程</th><th>先看这个文件</th><th>关键位置</th><th>看什么</th></tr></thead>
         <tbody>
-          <tr><td>4-1</td><td><code>main.c</code></td><td>第 99–112 行、116–193 行</td><td>先发后收、被注释的 LED 解析</td></tr>
-          <tr><td>4-2</td><td><code>main.c</code> + <code>bsp_uart.c</code></td><td>main 105 行；bsp 5–28 行</td><td>只挂号一次、回调里重新挂号</td></tr>
-          <tr><td>4-2-1</td><td><code>bsp_uart.c</code></td><td>11–71 行</td><td>1 字节中断、行尾判断、Printf</td></tr>
+          <tr><td>4-1</td><td><code>main.c</code></td><td>第 99–112 行、116–193 行</td><td>阻塞接收；若保留先发后收，注意回声延迟</td></tr>
+          <tr><td>4-2</td><td><code>main.c</code> + <code>bsp_uart.c</code></td><td>main 104 行；bsp 1–45 行</td><td><code>rx_data</code> → <code>cmd</code>、<code>cmd_flag</code>、<code>UART_ReadCmd</code></td></tr>
+          <tr><td>4-2-1</td><td><code>bsp_uart.c</code> + <code>bsp_uart.h</code></td><td>1–63 行</td><td><code>rx_data</code> 单字节、<code>rx_buffer</code> 整行、<code>rx_flag</code> 握手</td></tr>
           <tr><td>4-3</td><td><code>main.c</code> + <code>bsp_uart.c</code></td><td>main 105 行；bsp 35–57 行</td><td>DMA 收发、同一个 buffer</td></tr>
           <tr><td>4-4</td><td><code>main.c</code> + <code>bsp_uart.c</code></td><td>main 95–96 行；bsp 7–15 行</td><td>IDLE 回调、重新装载、main 没消费</td></tr>
           <tr><td>4-4 配置</td><td><code>usart.c</code></td><td>84–105 行</td><td>DMA2 Stream2/Ch4、NVIC、LINK</td></tr>
@@ -1348,22 +1353,22 @@ BRR = 整数部分 &lt;&lt; 4 | 小数部分
       </table>
     </div>
 
-    <h3>L0 · 4-1：先通起来，但这段代码其实有个“回声延迟”</h3>
-    <p>先看你仓库里的真实代码（<code>4-1 .../main.c</code> 第 99–112 行）。注意它的顺序：<b>先发送，再接收</b>。</p>
+    <h3>L0 · 4-1：阻塞收发，先建立“谁在等”的直觉</h3>
+    <p>你现在的 4-1 已经把接收变量统一成 <code>rx_data</code>。下面这个“先发后收”的顺序是典型写法，用来解释阻塞式收发的时间关系；如果你本地已经改成“先收后发”，直接看后面的清理版即可。</p>
     <div class="code-card">
-      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">4-1 main.c · 第 99–112 行（原文）</span><button class="copy-btn" type="button">复制</button></div>
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">L0 典型阻塞写法（用于对比）</span><button class="copy-btn" type="button">复制</button></div>
       <pre><code>// char message[] = "Hello world";
-static uint8_t receive_data[2];
+static uint8_t rx_data[2];
 
 while (1)
 {
-    HAL_UART_Transmit(&amp;huart1, receive_data, 2, HAL_MAX_DELAY);
-    HAL_UART_Receive(&amp;huart1, receive_data, 2, HAL_MAX_DELAY);
+    HAL_UART_Transmit(&amp;huart1, rx_data, 2, HAL_MAX_DELAY);
+    HAL_UART_Receive(&amp;huart1, rx_data, 2, HAL_MAX_DELAY);
 
     /* 下面是一堆被注释掉的 LED 解析代码 */
 }</code></pre>
     </div>
-    <p>这段代码的实际行为不是“收到什么就立刻回什么”，而是：</p>
+    <p>如果保留“先发后收”，实际行为不是“收到什么就立刻回什么”，而是：</p>
     <div class="table-wrap">
       <table class="compact">
         <thead><tr><th>时刻</th><th>发送</th><th>接收</th><th>结果</th></tr></thead>
@@ -1374,12 +1379,12 @@ while (1)
         </tbody>
       </table>
     </div>
-    <p>所以它是一个<strong>带一帧延迟的回声 + 命令解析</strong>。上电那两个 0 很可能是调试时留下的；真正做“命令接收”时，应该去掉第一行发送。下面是最小、能读懂的清理版：</p>
+    <p>所以它会变成<strong>带一帧延迟的回声 + 命令解析</strong>。上电那两个 0 很可能是调试时留下的；真正做“命令接收”时，应该去掉第一行发送。下面是最小、能读懂的清理版（接收变量统一叫 <code>rx_data</code>）：</p>
     <div class="code-card">
-      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">L0 清理版：只收 2 字节命令</span><button class="copy-btn" type="button">复制</button></div>
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">L0 清理版：只收 2 字节命令（rx_data）</span><button class="copy-btn" type="button">复制</button></div>
       <pre><code>#include &lt;string.h&gt;
 
-static uint8_t cmd[2];
+static uint8_t rx_data[2];
 
 int main(void)
 {
@@ -1396,235 +1401,281 @@ int main(void)
     while (1)
     {
         /* 最多等 1 秒；超时就重新等，避免永远卡死 */
-        if (HAL_UART_Receive(&amp;huart1, cmd, 2, 1000) == HAL_OK)
+        if (HAL_UART_Receive(&amp;huart1, rx_data, 2, 1000) == HAL_OK)
         {
-            if (cmd[0] == '0' &amp;&amp; cmd[1] == '1') LED1_ON();
-            else if (cmd[0] == '0' &amp;&amp; cmd[1] == '0') LED1_OFF();
-            else if (cmd[0] == '1' &amp;&amp; cmd[1] == '1') LED2_ON();
-            else if (cmd[0] == '1' &amp;&amp; cmd[1] == '0') LED2_OFF();
+            if (rx_data[0] == '0' &amp;&amp; rx_data[1] == '1') LED1_OFF();
+            else if (rx_data[0] == '0' &amp;&amp; rx_data[1] == '2') LED2_OFF();
+            else if (rx_data[0] == '1' &amp;&amp; rx_data[1] == '1') LED1_ON();
+            else if (rx_data[0] == '1' &amp;&amp; rx_data[1] == '2') LED2_ON();
         }
     }
 }</code></pre>
     </div>
-    <p class="code-note"><b>这级的收获：</b>知道 <code>HAL_UART_Transmit/Receive</code> 是阻塞的；知道字符串要转 <code>uint8_t*</code>、长度用 <code>strlen</code>；知道命令是“两个字符”，不是两个数字。 <b>这级的问题：</b>等待 2 字节期间，CPU 不能干别的；如果对方只发 1 字节，会一直等（或超时后状态错乱）。</p>
+    <p class="code-note"><b>这级的收获：</b>知道 <code>HAL_UART_Transmit/Receive</code> 是阻塞的；知道字符串要转 <code>uint8_t*</code>、长度用 <code>strlen</code>；知道接收变量统一叫 <code>rx_data</code>。 <b>这级的问题：</b>等待 2 字节期间，CPU 不能干别的；如果对方只发 1 字节，会一直等（或超时后状态错乱）。</p>
 
     <div class="callout warn">
-      <span class="ct">你 4-1 里被注释掉的 LED 逻辑，其实可以更简单</span>
-      <p>原代码用 <code>state</code> 默认 <code>SET</code>，第二字节为 <code>'0'</code> 时改成 <code>RESET</code>，再根据第一字节选 LED。功能上等价于：<code>01</code>→LED1 亮、<code>00</code>→LED1 灭、<code>11</code>→LED2 亮、<code>10</code>→LED2 灭。初学时先写成上面四个 <code>if</code>，比嵌套 <code>switch</code> 好读得多。</p>
+      <span class="ct">如果你 4-1 里还保留被注释的 LED 逻辑</span>
+      <p>它用 <code>state</code> 默认 <code>SET</code>，第二字节为 <code>'0'</code> 时改成 <code>RESET</code>，再根据第一字节选 LED。初学时先写成上面四个 <code>if</code>，比嵌套 <code>switch</code> 好读得多；上面的清理版用的是你 4-2 现在的 <code>01/02/11/12</code> 命令表。</p>
     </div>
 
-    <h3>L1 · 4-2：把“等”交给中断</h3>
-    <p>4-2 的 <code>main.c</code> 只做两件事：初始化，然后 <code>HAL_UART_Receive_IT(&amp;huart1, receive_data, 2)</code>。真正的处理在 <code>bsp_uart.c</code> 的 <code>HAL_UART_RxCpltCallback</code> 里。</p>
+        <h3>L1 · 4-2：把“等”交给中断，再加一层 cmd 副本</h3>
+    <p>你现在的 4-2 已经改成“驱动模块”结构：<code>UART_Init()</code> 只负责挂号，回调把 <code>rx_data</code> 交给 <code>cmd</code>，主循环用 <code>UART_ReadCmd()</code> 取命令。这个方向是对的：<b>中断只收，main 解析</b>。</p>
+    <p>但当前代码里有一个关键字写错了：<code>memcmp</code> 是“比较”，不是“复制”。</p>
     <div class="code-card">
-      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">4-2 bsp_uart.c · 第 5–28 行（原文，略整理）</span><button class="copy-btn" type="button">复制</button></div>
-      <pre><code>void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">4-2 bsp_uart.c · 你当前的写法（rx_data + cmd）</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>static uint8_t rx_data[2];                  /* 正在接收的 buffer */
+static uint8_t cmd[2];                      /* 给 main 的命令副本 */
+static volatile uint8_t cmd_flag = 0;       /* ISR → main 的标志 */
+static UART_HandleTypeDef *huart_uart1;
+
+void UART_Init(UART_HandleTypeDef *huart)
 {
-    if (huart-&gt;Instance == USART1)
-    {
-        HAL_UART_Transmit_IT(huart, receive_data, 2);   // 回显
-
-        GPIO_PinState state = GPIO_PIN_SET;
-        if (receive_data[1] == '0') state = GPIO_PIN_RESET;
-
-        if (receive_data[0] == '0')
-            HAL_GPIO_WritePin(GPIOF, LED1_Pin, state);
-        else if (receive_data[0] == '1')
-            HAL_GPIO_WritePin(GPIOF, LED2_Pin, state);
-
-        HAL_UART_Receive_IT(huart, receive_data, 2);    // 重新挂号
-    }
-}</code></pre>
-    </div>
-    <p>中断链路是：</p>
-    <div class="code-card">
-      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">一个字节到达时，CPU 走了哪几步</span><button class="copy-btn" type="button">复制</button></div>
-      <pre><code>USART1 收到 1 字节
-  → RXNE 置位
-  → NVIC 触发 USART1_IRQHandler
-  → HAL_UART_IRQHandler(&amp;huart1)
-  → 读 DR，存进 receive_data[...]
-  → 收满 2 字节？否：返回，等下一个字节
-  → 收满 2 字节：HAL 调用 HAL_UART_RxCpltCallback
-  → 你的回调：回显、解析 LED、重新 HAL_UART_Receive_IT
-  → 返回主循环</code></pre>
-    </div>
-    <p>这级解决了“主循环被卡住”，但引入了两个新问题：</p>
-    <div class="grid grid-2">
-      <div class="card red">
-        <h4>问题 1：回显和接收共用同一个 buffer</h4>
-        <p><code>HAL_UART_Transmit_IT(huart, receive_data, 2)</code> 只是把指针交给中断，并不会复制内容。紧接着 <code>HAL_UART_Receive_IT(huart, receive_data, 2)</code> 又把同一个数组交给接收。下一帧字节一到，就可能在你还没发完时覆盖它。</p>
-      </div>
-      <div class="card red">
-        <h4>问题 2：发送忙时回显会静默失败</h4>
-        <p><code>HAL_UART_Transmit_IT</code> 如果发现 <code>gState</code> 不是 READY，会返回 <code>HAL_BUSY</code>。代码没检查返回值，于是这一帧回声直接没了。真实项目要维护发送队列，而不是“想起来就发”。</p>
-      </div>
-    </div>
-    <p>更稳的写法是：<b>中断只收，置标志；主循环复制/解析/发送</b>。发送和接收各用各的 buffer。</p>
-    <div class="code-card">
-      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">L1 改进：ISR 只置标志，main 处理</span><button class="copy-btn" type="button">复制</button></div>
-      <pre><code>static uint8_t rx[2];
-static uint8_t cmd[2];
-volatile uint8_t cmd_ready = 0;
+    huart_uart1 = huart;
+    HAL_UART_Receive_IT(huart_uart1, rx_data, 2);
+}
 
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     if (huart-&gt;Instance == USART1)
     {
-        memcpy(cmd, rx, 2);          // 先复制到“给 main 的副本”
-        cmd_ready = 1;               // 再置标志
-        HAL_UART_Receive_IT(huart, rx, 2);
+        memcmp(cmd, rx_data, 2);            /* ← 这里应该是 memcpy */
+        cmd_flag = 1;
+        HAL_UART_Receive_IT(huart, rx_data, 2);
     }
 }
 
-int main(void)
+uint8_t UART_ReadCmd(uint8_t *cmd_buf)
 {
-    /* ... 初始化 ... */
-    HAL_UART_Receive_IT(&amp;huart1, rx, 2);
+    if (!cmd_flag) return 0;
 
-    while (1)
-    {
-        if (cmd_ready)
-        {
-            __disable_irq();         // 2 字节，临界区很短
-            uint8_t c0 = cmd[0], c1 = cmd[1];
-            cmd_ready = 0;
-            __enable_irq();
+    __disable_irq();
+    cmd_buf[0] = cmd[0];
+    cmd_buf[1] = cmd[1];
+    cmd_flag = 0;
+    __enable_irq();
 
-            if (c0 == '0' &amp;&amp; c1 == '1') LED1_ON();
-            else if (c0 == '0' &amp;&amp; c1 == '0') LED1_OFF();
-        }
-        /* 这里可以放别的任务 */
-    }
+    return 1;
 }</code></pre>
     </div>
-    <p class="code-note"><b>为什么复制两次？</b> <code>rx</code> 是“正在接收”的 buffer，随时可能被下一个字节写；<code>cmd</code> 是“已经收好、等 main 处理”的副本。两者分离，才不会边读边被改。代价是多 2 字节 RAM，换来确定性。</p>
 
-    <h3>L2 · 4-2-1：从“固定 2 字节”到“一行文本”</h3>
-    <p>固定长度不够用了：你想收 <code>LED1 ON</code> 这种长度不固定的命令。思路变成：每次只收 <b>1 个字节</b>，自己判断是不是换行；是换行，就把这一行交给命令处理。</p>
+    <div class="callout warn">
+      <span class="ct">关键 bug：memcmp 没有复制</span>
+      <p><code>memcmp(cmd, rx_data, 2)</code> 只是比较两块内存，返回值还被丢掉了；<code>cmd</code> 仍然是全 0。于是 main 里的 <code>my_cmd[0]/my_cmd[1]</code> 永远匹配不到 <code>01 / 02 / 11 / 12</code>。这里要改成 <code>memcpy(cmd, rx_data, 2)</code>。</p>
+    </div>
+
+    <p>把关键字改对，再加一个“上一帧还没取走就先不覆盖”的判断：</p>
     <div class="code-card">
-      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">4-2-1 bsp_uart.c · 第 37–61 行（原文，略整理）</span><button class="copy-btn" type="button">复制</button></div>
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">L1 修正：memcpy + cmd_flag 保护</span><button class="copy-btn" type="button">复制</button></div>
       <pre><code>void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     if (huart-&gt;Instance == USART1)
     {
-        if (g_uart1_rx.rx_buf[g_uart1_rx.rx_len] == '\n' ||
-            g_uart1_rx.rx_buf[g_uart1_rx.rx_len] == '\r')
+        if (!cmd_flag)                     /* main 还没取走上一帧 */
         {
-            g_uart1_rx.rx_buf[g_uart1_rx.rx_len] = '\n';
-            g_uart1_rx.rx_flag = 1;
-            UART_CommandHandler(huart, g_uart1_rx.rx_buf,
-                                g_uart1_rx.rx_len);
-            g_uart1_rx.rx_len = 0;
-        }
-        else
-        {
-            g_uart1_rx.rx_len++;
-            if (g_uart1_rx.rx_len &gt;= RX_BUFFER_SIZE)
-                g_uart1_rx.rx_len = 0;
+            memcpy(cmd, rx_data, 2);       /* 复制，不是比较 */
+            cmd_flag = 1;
         }
 
-        HAL_UART_Receive_IT(huart,
-            &amp;g_uart1_rx.rx_buf[g_uart1_rx.rx_len], 1);
+        HAL_UART_Receive_IT(huart, rx_data, 2);
     }
 }</code></pre>
     </div>
-    <p>这段代码的“骨架”是对的：<b>1 字节中断 + 行尾判断 + 重新挂号</b>。但它有三个会咬人的细节：</p>
+
+    <p>main 里的命令映射也要和你现在的代码一致：</p>
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">4-2 main.c · 用 UART_ReadCmd 取命令</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>uint8_t my_cmd[2];
+
+while (1)
+{
+    if (UART_ReadCmd(my_cmd) == 1)
+    {
+        if (my_cmd[0] == '0' &amp;&amp; my_cmd[1] == '1')      LED1_OFF();
+        else if (my_cmd[0] == '0' &amp;&amp; my_cmd[1] == '2') LED2_OFF();
+        else if (my_cmd[0] == '1' &amp;&amp; my_cmd[1] == '1') LED1_ON();
+        else if (my_cmd[0] == '1' &amp;&amp; my_cmd[1] == '2') LED2_ON();
+    }
+}</code></pre>
+    </div>
+
+    <div class="grid grid-2">
+      <div class="card teal">
+        <h4>这级做对的地方</h4>
+        <p><code>rx_data</code> 是“正在接收”的数组，<code>cmd</code> 是“已经收好、等 main 处理”的副本；<code>cmd_flag</code> 用 <code>volatile</code>；<code>UART_ReadCmd()</code> 用很短的临界区复制并清标志。</p>
+      </div>
+      <div class="card red">
+        <h4>这级还留下的问题</h4>
+        <p>固定 2 字节；<code>cmd</code> 只有一份，main 处理慢时新帧会被丢掉（加了 <code>!cmd_flag</code> 后是“主动丢”，不是覆盖）；<code>UART_ReadCmd()</code> 的 2 字节接口也只适合这种短命令。</p>
+      </div>
+    </div>
+
+    <h3>L2 · 4-2-1：一字节中断 + rx_buffer 行缓冲</h3>
+    <p>如果你把这版叫 <b>4-1-1</b>，对应的就是这一段：从“固定 2 字节”升级到“收一行文本”。你现在的命名已经统一为 <code>rx_data</code>（当前字节）、<code>rx_buffer</code>（整行）、<code>rx_len</code>（长度）、<code>rx_flag</code>（帧好了），下面全部按这套变量讲。</p>
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">4-2-1 bsp_uart.c · 你当前的写法（rx_data + rx_buffer）</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>static uint8_t rx_data;                     /* 当前收到的 1 字节 */
+static char rx_buffer[RX_LINE_MAX];         /* 整行缓存 */
+static uint16_t rx_len = 0;                 /* 当前行长度 */
+static volatile uint8_t rx_flag = 0;        /* 一行收完的标志 */
+static UART_HandleTypeDef *huart_uart1;
+
+void UART_Init(UART_HandleTypeDef *huart)
+{
+    huart_uart1 = huart;
+    HAL_UART_Receive_IT(huart_uart1, &amp;rx_data, 1);
+}
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+    if (huart-&gt;Instance == USART1)
+    {
+        if (!rx_flag)
+        {
+            if (rx_data == '\r' || rx_data == '\n')
+            {
+                rx_buffer[rx_len] = '\n';   /* ← 这里不是 '\0' */
+                rx_flag = 1;
+                rx_len = 0;
+            }
+            else if (rx_len &lt; RX_LINE_MAX - 1)
+            {
+                rx_buffer[rx_len++] = (char)rx_data;
+            }
+            else
+            {
+                rx_len = 0;
+            }
+        }
+
+        HAL_UART_Receive_IT(huart_uart1, &amp;rx_data, 1);
+    }
+}
+
+uint8_t ReadCmd(uint8_t *cmd_buf)
+{
+    if (rx_flag)
+    {
+        __disable_irq();
+        memcmp(cmd_buf, rx_buffer, RX_LINE_MAX);  /* ← 这里也应该是 memcpy */
+        rx_flag = 0;
+        __enable_irq();
+        return 1;
+    }
+    return 0;
+}</code></pre>
+    </div>
+
+    <p>这段代码的“骨架”已经对了：<b>1 字节中断 + 行尾判断 + 重新挂号 + main 取走</b>。但还有 5 个细节会咬人：</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th>位置</th><th>发生了什么</th><th>后果</th><th>怎么改</th></tr></thead>
         <tbody>
-          <tr><td><code>UART_CommandHandler</code> 里的 <code>%s</code></td><td>换行符被写回 buffer，但没有写 <code>\0</code></td><td><code>printf("%s")</code> 会一直往后读，直到碰巧遇到 0；可能打印垃圾/越界</td><td>收到行尾后：<code>buf[len] = '\0'</code>；buffer 留 1 字节</td></tr>
-          <tr><td><code>Printf()</code> 里的 <code>char tx_buffer[100]</code></td><td>调用 <code>HAL_UART_Transmit_IT</code> 后函数返回，栈帧失效</td><td>中断/DMA 之后读的是已销毁的栈，发出去是垃圾</td><td>改成 static/全局 buffer，或阻塞发送，或拷贝进发送队列</td></tr>
-          <tr><td><code>vsnprintf</code> 的返回值</td><td>返回“原本想写多少”，可能 &gt; 100</td><td><code>HAL_UART_Transmit_IT(..., len)</code> 会读越过 100 字节的 buffer</td><td>判断 <code>len &gt;= sizeof(tx_buffer)</code> 就截断/丢弃</td></tr>
-          <tr><td><code>\r\n</code> 两字节</td><td><code>\r</code> 已经触发一次处理并清零；<code>\n</code> 又触发一次空行</td><td>多一次空命令/空打印</td><td>用状态机：见 <code>\r</code> 后等 <code>\n</code>，或忽略空行</td></tr>
-          <tr><td><code>rx_flag</code></td><td>不是 <code>volatile</code>，而且 main 没消费</td><td>编译器可能优化；flag 被覆盖也没人知道</td><td><code>volatile uint8_t</code>；main 消费后清零；加溢出标志</td></tr>
+          <tr><td><code>ReadCmd()</code> 里的 <code>memcmp</code></td><td>只比较，不复制</td><td><code>cmd_buf</code> 里没有收到数据；main 解析永远失败</td><td>改成 <code>memcpy(cmd_buf, rx_buffer, RX_LINE_MAX)</code></td></tr>
+          <tr><td><code>rx_buffer[rx_len] = '\n'</code></td><td>行尾写的是换行符，不是字符串结束符</td><td><code>strcmp</code>/<code>printf("%s")</code> 找不到结尾，可能读越界</td><td>写 <code>'\0'</code>；并保证 <code>rx_len</code> 最多到 <code>RX_LINE_MAX - 1</code></td></tr>
+          <tr><td><code>ReadCmd()</code> 复制 <code>RX_LINE_MAX</code> 字节</td><td>它假设调用者的缓冲区也是 64 字节</td><td>若 main 只给 2 字节，会栈溢出</td><td>调用者用 <code>uint8_t my_cmd[RX_LINE_MAX]</code>；或者把长度一起返回</td></tr>
+          <tr><td>头文件函数名</td><td>头文件写的是 <code>UART_ReadCmd</code>，源文件定义的是 <code>ReadCmd</code></td><td>main 调 <code>UART_ReadCmd</code> 会链接失败；调 <code>ReadCmd</code> 又缺声明</td><td>两个名字统一：要么都叫 <code>ReadCmd</code>，要么都叫 <code>UART_ReadCmd</code></td></tr>
+          <tr><td><code>\r\n</code> 两字节</td><td><code>\r</code> 先置 <code>rx_flag=1</code>；如果 main 很快取走，后面的 <code>\n</code> 又可能产生一个空行</td><td>多一次空命令</td><td>忽略空行，或用“等 <code>\r</code> 后再等 <code>\n</code>”的状态</td></tr>
         </tbody>
       </table>
     </div>
 
-    <p>把上面几点修掉，就是一个能教学、也能用的行缓冲版本：</p>
+    <p>把 <code>memcmp</code>、NUL 和函数名修掉，就是下面这版。变量名完全保持你现在的 <code>rx_data / rx_buffer / rx_len / rx_flag</code>：</p>
     <div class="code-card">
-      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">L2 修正版：1 字节中断 + 行缓冲</span><button class="copy-btn" type="button">复制</button></div>
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">L2 修正版：1 字节中断 + rx_buffer 行缓冲</span><button class="copy-btn" type="button">复制</button></div>
       <pre><code>#define RX_LINE_MAX 64
 
-static uint8_t  rx_byte;
-static char     line[RX_LINE_MAX];
-static uint16_t line_len;
-volatile uint8_t line_ready;
+static uint8_t rx_data;
+static char rx_buffer[RX_LINE_MAX];
+static uint16_t rx_len = 0;
+static volatile uint8_t rx_flag = 0;
+static UART_HandleTypeDef *huart_uart1;
+
+void UART_Init(UART_HandleTypeDef *huart)
+{
+    huart_uart1 = huart;
+    HAL_UART_Receive_IT(huart_uart1, &amp;rx_data, 1);
+}
 
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     if (huart-&gt;Instance == USART1)
     {
-        if (line_ready) {
-            /* main 还没取走上一行：丢弃新字节，防止覆盖 */
-        }
-        else if (rx_byte == '\n' || rx_byte == '\r')
+        if (!rx_flag)
         {
-            if (line_len &gt; 0) {
-                line[line_len] = '\0';   /* 关键：给 %s 一个结尾 */
-                line_ready = 1;
-                line_len = 0;
+            if (rx_data == '\r' || rx_data == '\n')
+            {
+                if (rx_len &gt; 0)
+                {
+                    rx_buffer[rx_len] = '\0';   /* 真正的字符串结尾 */
+                    rx_flag = 1;
+                    rx_len = 0;
+                }
+            }
+            else if (rx_len &lt; RX_LINE_MAX - 1)
+            {
+                rx_buffer[rx_len++] = (char)rx_data;
+            }
+            else
+            {
+                rx_len = 0;                     /* 溢出：整行丢弃 */
             }
         }
-        else if (line_len &lt; RX_LINE_MAX - 1)
-        {
-            line[line_len++] = (char)rx_byte;
-        }
-        else
-        {
-            line_len = 0;                /* 溢出：整行丢弃 */
-        }
 
-        HAL_UART_Receive_IT(huart, &amp;rx_byte, 1);
+        HAL_UART_Receive_IT(huart_uart1, &amp;rx_data, 1);
     }
 }
 
-int main(void)
+/* 头文件里也声明成这个同名函数 */
+uint8_t ReadCmd(uint8_t *cmd_buf)
 {
-    /* ... 初始化 ... */
-    HAL_UART_Receive_IT(&amp;huart1, &amp;rx_byte, 1);
+    if (!rx_flag) return 0;
 
-    while (1)
+    __disable_irq();
+    memcpy(cmd_buf, rx_buffer, RX_LINE_MAX);    /* 复制，不是 memcmp */
+    rx_flag = 0;
+    __enable_irq();
+
+    return 1;
+}</code></pre>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">4-2-1 main.c · 用 ReadCmd 取一行</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>uint8_t my_cmd[RX_LINE_MAX];
+
+while (1)
+{
+    if (ReadCmd(my_cmd) == 1)
     {
-        if (line_ready)
-        {
-            __disable_irq();
-            char local[RX_LINE_MAX];
-            memcpy(local, line, sizeof(local));
-            line_ready = 0;
-            __enable_irq();
-
-            if (strcmp(local, "LED1 ON") == 0)  LED1_ON();
-            if (strcmp(local, "LED1 OFF") == 0) LED1_OFF();
-            if (strcmp(local, "LED2 ON") == 0)  LED2_ON();
-            if (strcmp(local, "LED2 OFF") == 0) LED2_OFF();
-        }
+        if (strcmp((char *)my_cmd, "LED1 ON") == 0)       LED1_ON();
+        else if (strcmp((char *)my_cmd, "LED1 OFF") == 0) LED1_OFF();
+        else if (strcmp((char *)my_cmd, "LED2 ON") == 0)  LED2_ON();
+        else if (strcmp((char *)my_cmd, "LED2 OFF") == 0) LED2_OFF();
     }
 }</code></pre>
     </div>
-    <p class="code-note"><b>这级的收获：</b>知道“一帧”不一定是固定长度；知道 <code>\r\n</code>、<code>\0</code>、buffer 边界是文本协议的半条命。 <b>这级的问题：</b>如果一帧很长/来得很快，主循环还没来得及取，<code>line_ready</code> 就会挡住新数据；这又引出了“环形缓冲”或“DMA 收大块”的需求。</p>
+    <p class="code-note"><b>这级的收获：</b><code>rx_data</code> 只负责“当前字节”，<code>rx_buffer</code> 负责“整行”，<code>rx_len</code> 记住长度，<code>rx_flag</code> 负责 ISR 和 main 的握手。名字统一之后，读代码时就不会再把“当前字节”和“整行缓存”混在一起。<b>这级的问题：</b><code>rx_flag=1</code> 时新数据会被丢掉；如果 main 处理慢，要考虑环形缓冲；如果要同时处理多条命令，还要把“命令解析”从驱动里拆出去。</p>
 
-    <h3>L3 · 4-3：把“逐字节搬”交给 DMA</h3>
+<h3>L3 · 4-3：把“逐字节搬”交给 DMA</h3>
     <p>4-3 的代码几乎和 4-2 一样，只把接收/发送换成了 DMA 版本：</p>
     <div class="code-card">
       <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">4-3 main.c / bsp_uart.c（原文，略整理）</span><button class="copy-btn" type="button">复制</button></div>
       <pre><code>/* main.c */
-HAL_UART_Receive_DMA(&amp;huart1, receive_data, 2);
+HAL_UART_Receive_DMA(&amp;huart1, rx_data, 2);
 
 /* bsp_uart.c 回调 */
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     if (huart-&gt;Instance == USART1)
     {
-        HAL_UART_Transmit_DMA(huart, receive_data, 2);
+        HAL_UART_Transmit_DMA(huart, rx_data, 2);
         /* ... 解析 LED ... */
-        HAL_UART_Receive_DMA(huart, receive_data, 2);
+        HAL_UART_Receive_DMA(huart, rx_data, 2);
     }
 }</code></pre>
     </div>
     <p>它确实不再“每字节一次 USART 中断”了，但只是把通知点挪到了“DMA 收满 2 字节”。对 2 个字节来说，DMA 的配置/启动/中断开销可能比 CPU 直接搬还大，所以这级是<strong>教学台阶</strong>，不是性能优化。真实项目里，2 字节命令用中断更简单。</p>
-    <p>更关键的是：<code>HAL_UART_Transmit_DMA</code> 和 <code>HAL_UART_Receive_DMA</code> 仍然共用 <code>receive_data</code>。DMA 发送是异步读内存，下一帧接收 DMA 是异步写同一块内存，撞车比中断版更隐蔽。至少要把 TX/RX 分成两个数组：</p>
+    <p>更关键的是：<code>HAL_UART_Transmit_DMA</code> 和 <code>HAL_UART_Receive_DMA</code> 仍然共用 <code>rx_data</code>。DMA 发送是异步读内存，下一帧接收 DMA 是异步写同一块内存，撞车比中断版更隐蔽。至少要把 TX/RX 分成两个数组：</p>
     <div class="code-card">
       <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">L3 改进：TX/RX buffer 分离</span><button class="copy-btn" type="button">复制</button></div>
       <pre><code>static uint8_t rx[2];
@@ -1657,8 +1708,8 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
     <div class="code-card">
       <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">4-4 main.c · 第 95–96 行 + bsp_uart.c · 第 7–15 行</span><button class="copy-btn" type="button">复制</button></div>
       <pre><code>/* main.c：启动 DMA + IDLE 接收 */
-HAL_UARTEx_ReceiveToIdle_DMA(&amp;huart1, receive_data,
-                             sizeof(receive_data));
+HAL_UARTEx_ReceiveToIdle_DMA(&amp;huart1, rx_data,
+                             sizeof(rx_data));
 __HAL_DMA_DISABLE_IT(huart1.hdmarx, DMA_IT_HT);
 
 /* bsp_uart.c：IDLE/收满时回调 */
@@ -1667,9 +1718,9 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart,
 {
     if (huart == &amp;huart1)
     {
-        receive_length = Size;
-        HAL_UARTEx_ReceiveToIdle_DMA(huart, receive_data,
-                                     sizeof(receive_data));
+        rx_len = Size;
+        HAL_UARTEx_ReceiveToIdle_DMA(huart, rx_data,
+                                     sizeof(rx_data));
         __HAL_DMA_DISABLE_IT(huart-&gt;hdmarx, DMA_IT_HT);
     }
 }</code></pre>
@@ -1683,7 +1734,7 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart,
 
     <div class="callout warn">
       <span class="ct">4-4 的真正问题：main 还没读，回调已经重启了</span>
-      <p>回调里保存 <code>Size</code> 后立刻重新装载 DMA。如果下一帧在 main 读取 <code>receive_data</code> 之前到达，新数据会直接覆盖旧数据。<code>receive_length</code> 也挡不住，因为它只是一个长度，不是数据的副本。正确做法二选一：<b>回调只置标志，main 处理完再重启</b>（会丢处理期间的数据）；或<b>双缓冲/环形缓冲</b>（回调快速切到另一块，main 慢慢处理）。</p>
+      <p>回调里保存 <code>Size</code> 后立刻重新装载 DMA。如果下一帧在 main 读取 <code>rx_data</code> 之前到达，新数据会直接覆盖旧数据。<code>rx_len</code> 也挡不住，因为它只是一个长度，不是数据的副本。正确做法二选一：<b>回调只置标志，main 处理完再重启</b>（会丢处理期间的数据）；或<b>双缓冲/环形缓冲</b>（回调快速切到另一块，main 慢慢处理）。</p>
     </div>
 
     <p>最小的“先处理再重启”版本：</p>
@@ -1741,8 +1792,8 @@ int main(void)
         <thead><tr><th>级别</th><th>核心 API</th><th>结束条件</th><th>谁搬</th><th>新增能力</th><th>新增麻烦</th></tr></thead>
         <tbody>
           <tr><td>L0 4-1</td><td><code>Receive</code></td><td>收满 2 字节</td><td>CPU 阻塞</td><td>能通</td><td>卡主循环</td></tr>
-          <tr><td>L1 4-2</td><td><code>Receive_IT</code></td><td>收满 2 字节</td><td>CPU ISR</td><td>不阻塞</td><td>重新挂号、buffer 竞争</td></tr>
-          <tr><td>L2 4-2-1</td><td>1 字节 <code>Receive_IT</code></td><td><code>\r</code>/<code>\n</code></td><td>CPU ISR</td><td>不定长文本</td><td>NUL、溢出、覆盖</td></tr>
+          <tr><td>L1 4-2</td><td><code>Receive_IT</code> + <code>cmd</code></td><td>收满 2 字节</td><td>CPU ISR</td><td>不阻塞、main 取命令</td><td>重新挂号、cmd 单缓冲、memcmp</td></tr>
+          <tr><td>L2 4-2-1</td><td>1 字节 <code>Receive_IT</code></td><td><code>\r</code>/<code>\n</code></td><td>CPU ISR</td><td>不定长文本</td><td>memcmp、NUL、函数名</td></tr>
           <tr><td>L3 4-3</td><td><code>Receive_DMA</code></td><td>收满 2 字节</td><td>DMA</td><td>硬件搬运</td><td>2 字节不划算、共用 buffer</td></tr>
           <tr><td>L4 4-4</td><td><code>ReceiveToIdle_DMA</code></td><td>IDLE 或收满</td><td>DMA</td><td>不定长</td><td>重启覆盖、处理窗口</td></tr>
           <tr><td>L5 4-4-1</td><td>状态机 + IT/DMA</td><td>包头/包尾/长度/CRC</td><td>均可</td><td>成帧、校验</td><td>状态/共享变量复杂</td></tr>
@@ -1829,7 +1880,7 @@ typedef enum {
 static rx_state_t s_state = RX_WAIT_HEAD;
 static uint8_t    s_payload[4];
 static uint8_t    s_index;
-static uint8_t    s_byte;
+static uint8_t    rx_data;
 
 uint8_t         g_packet[4];
 volatile uint8_t g_packet_ready;
@@ -1841,20 +1892,20 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
     switch (s_state)
     {
     case RX_WAIT_HEAD:
-        if (s_byte == 0xFF) {
+        if (rx_data == 0xFF) {
             s_state = RX_RECV_DATA;
             s_index = 0;
         }
         break;
 
     case RX_RECV_DATA:
-        s_payload[s_index++] = s_byte;
+        s_payload[s_index++] = rx_data;
         if (s_index &gt;= 4)
             s_state = RX_WAIT_TAIL;
         break;
 
     case RX_WAIT_TAIL:
-        if (s_byte == 0xFE) {
+        if (rx_data == 0xFE) {
             memcpy(g_packet, s_payload, 4);
             g_packet_ready = 1;       /* 告诉 main：有一帧了 */
         }
@@ -1864,7 +1915,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
     }
 
     /* 关键：重新挂 1 字节接收，否则只收一个字节 */
-    HAL_UART_Receive_IT(huart, &amp;s_byte, 1);
+    HAL_UART_Receive_IT(huart, &amp;rx_data, 1);
 }</code></pre>
     </div>
 
@@ -1874,7 +1925,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
       <pre><code>int main(void)
 {
     /* ... 初始化 ... */
-    HAL_UART_Receive_IT(&amp;huart1, &amp;s_byte, 1);
+    HAL_UART_Receive_IT(&amp;huart1, &amp;rx_data, 1);
 
     while (1)
     {
@@ -1958,7 +2009,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
     <p>文本包只是把 payload 换成人能读的字符，包头/包尾仍然负责“框住一帧”。江科大 4-4-1 常见格式是 <code>@LED1,ON\r\n</code>：<code>@</code> 包头，中间 ASCII 正文，<code>\r\n</code> 包尾。</p>
     <div class="code-card">
       <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">L5-B：文本包状态机（@ ... CR LF）</span><button class="copy-btn" type="button">复制</button></div>
-      <pre><code>#define LINE_MAX 32
+      <pre><code>#define RX_LINE_MAX 32
 
 typedef enum {
     TXT_WAIT_AT = 0,
@@ -1967,11 +2018,11 @@ typedef enum {
 } txt_state_t;
 
 static txt_state_t s_txt_state = TXT_WAIT_AT;
-static char        s_line[LINE_MAX];
-static uint8_t     s_line_len;
-static uint8_t     s_rx_byte;
+static char        rx_buffer[RX_LINE_MAX];
+static uint16_t    rx_len;
+static uint8_t     rx_data;
 
-volatile uint8_t g_line_ready;
+volatile uint8_t rx_flag;
 
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
@@ -1981,47 +2032,46 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
     {
     case TXT_WAIT_AT:
         /* main 还没取走上一帧时，先不接新包，避免覆盖 */
-        if (s_rx_byte == '@' &amp;&amp; !g_line_ready) {
+        if (rx_data == '@' &amp;&amp; !rx_flag) {
             s_txt_state = TXT_BODY;
-            s_line_len = 0;
+            rx_len = 0;
         }
         break;
 
     case TXT_BODY:
-        if (s_rx_byte == '\r') {
+        if (rx_data == '\r') {
             s_txt_state = TXT_WAIT_LF;
-        } else if (s_line_len &lt; LINE_MAX - 1) {
-            s_line[s_line_len++] = (char)s_rx_byte;
+        } else if (rx_len &lt; RX_LINE_MAX - 1) {
+            rx_buffer[rx_len++] = (char)rx_data;
         } else {
             s_txt_state = TXT_WAIT_AT;   /* 太长：丢弃，重新找头 */
         }
         break;
 
     case TXT_WAIT_LF:
-        if (s_rx_byte == '\n') {
-            s_line[s_line_len] = '\0';   /* 给 strcmp/printf 用 */
-            g_line_ready = 1;
+        if (rx_data == '\n') {
+            rx_buffer[rx_len] = '\0';   /* 给 strcmp/printf 用 */
+            rx_flag = 1;
         }
-        /* 不管是 
- 还是别的，都重新找下一个 @ */
+        /* 不管是 \n 还是别的，都重新找下一个 @ */
         s_txt_state = TXT_WAIT_AT;
         break;
     }
 
-    HAL_UART_Receive_IT(huart, &amp;s_rx_byte, 1);
+    HAL_UART_Receive_IT(huart, &amp;rx_data, 1);
 }</code></pre>
     </div>
-    <p>注意 <code>TXT_WAIT_AT</code> 里的 <code>!g_line_ready</code>：上一帧还没被 main 取走时，不要开始新帧，否则会覆盖。这个“谁先谁后”的细节，就是工程代码和 demo 的分界线。</p>
+    <p>注意 <code>TXT_WAIT_AT</code> 里的 <code>!rx_flag</code>：上一帧还没被 main 取走时，不要开始新帧，否则会覆盖。这个“谁先谁后”的细节，就是工程代码和 demo 的分界线。</p>
     <p>main 里的解析就非常“人类”了：</p>
     <div class="code-card">
       <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">L5-B：文本命令解析</span><button class="copy-btn" type="button">复制</button></div>
-      <pre><code>if (g_line_ready)
+      <pre><code>if (rx_flag)
 {
-    char cmd[LINE_MAX];
+    char cmd[RX_LINE_MAX];
 
     __disable_irq();
-    memcpy(cmd, s_line, sizeof(cmd));
-    g_line_ready = 0;
+    memcpy(cmd, rx_buffer, sizeof(cmd));
+    rx_flag = 0;
     __enable_irq();
 
     if (strcmp(cmd, "LED1,ON") == 0)       LED1_ON();
@@ -2048,11 +2098,11 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
         <thead><tr><th>江科大 / SPL 写法</th><th>它是什么</th><th>HAL 版对应</th><th>读代码时问自己</th></tr></thead>
         <tbody>
           <tr><td><code>RxState</code></td><td>状态机的“当前阶段”</td><td><code>s_state</code> / <code>s_txt_state</code></td><td>这个值在哪几个分支被改？</td></tr>
-          <tr><td><code>pRxPacket</code></td><td>payload 写到第几个字节</td><td><code>s_index</code> / <code>s_line_len</code></td><td>越界了吗？包头时归零了吗？</td></tr>
-          <tr><td><code>Serial_RxPacket</code></td><td>存 payload 的数组</td><td><code>s_payload</code> / <code>s_line</code></td><td>谁写、谁读、什么时候可以覆盖？</td></tr>
-          <tr><td><code>Serial_RxFlag</code></td><td>“整帧好了”的标志</td><td><code>g_packet_ready</code> / <code>g_line_ready</code></td><td>ISR 置 1 后，main 什么时候清 0？</td></tr>
+          <tr><td><code>pRxPacket</code></td><td>payload 写到第几个字节</td><td><code>s_index</code> / <code>rx_len</code></td><td>越界了吗？包头时归零了吗？</td></tr>
+          <tr><td><code>Serial_RxPacket</code></td><td>存 payload 的数组</td><td><code>s_payload</code> / <code>rx_buffer</code></td><td>谁写、谁读、什么时候可以覆盖？</td></tr>
+          <tr><td><code>Serial_RxFlag</code></td><td>“整帧好了”的标志</td><td><code>g_packet_ready</code> / <code>rx_flag</code></td><td>ISR 置 1 后，main 什么时候清 0？</td></tr>
           <tr><td><code>USART1_IRQHandler</code></td><td>每字节中断入口</td><td><code>HAL_UART_RxCpltCallback</code></td><td>HAL 已经帮你读 DR 了吗？</td></tr>
-          <tr><td><code>USART_ReceiveData</code></td><td>从 DR 取一个字节</td><td><code>s_rx_byte</code>（HAL 已放入）</td><td>你拿到的到底是“当前字节”还是“缓冲区”？</td></tr>
+          <tr><td><code>USART_ReceiveData</code></td><td>从 DR 取一个字节</td><td><code>rx_data</code>（HAL 已放入）</td><td>你拿到的到底是“当前字节”还是“缓冲区”？</td></tr>
           <tr><td><code>Serial_SendPacket</code></td><td>加包头/包尾发送</td><td><code>HAL_UART_Transmit</code> 分三次发/组包后发</td><td>发送 buffer 活到发完了吗？</td></tr>
           <tr><td><code>Serial_Printf</code></td><td>格式化输出</td><td>自定义 <code>UART_Printf</code> 或重定向 <code>fputc</code></td><td>在 ISR 里调用了吗？</td></tr>
         </tbody>
@@ -2476,20 +2526,20 @@ int RB_Get(ringbuf_t *r, uint8_t *b)
     <h3>你仓库里这几个具体问题，建议亲手改一遍</h3>
     <div class="grid grid-2">
       <div class="card red">
-        <h4>4-1：上电先发两个 0</h4>
-        <p><code>HAL_UART_Transmit</code> 在 <code>HAL_UART_Receive</code> 之前，<code>receive_data</code> 是 static 零初始化。把发送挪到接收之后，或直接删掉，才是“收到才回”。</p>
+        <h4>4-1：阻塞等待，顺序要清楚</h4>
+        <p><code>HAL_UART_Receive</code> 会卡住主循环。若还保留“先 <code>HAL_UART_Transmit</code> 再 <code>HAL_UART_Receive</code>”，上电会先发两个 <code>0x00</code>；先收后发，或删掉发送，才是干净的命令接收。</p>
       </div>
       <div class="card red">
-        <h4>4-2：回显和接收共 buffer</h4>
-        <p><code>HAL_UART_Transmit_IT(huart, receive_data, 2)</code> 后立刻 <code>Receive_IT(huart, receive_data, 2)</code>。TX 还在读，RX 已经可能写。分两个数组，或把回显放 main。</p>
+        <h4>4-2：memcmp 没有复制</h4>
+        <p><code>memcmp(cmd, rx_data, 2)</code> 只比较，不复制；<code>cmd</code> 还是全 0，main 永远匹配不到命令。改成 <code>memcpy(cmd, rx_data, 2)</code>，并保留 <code>cmd_flag</code> 的握手。</p>
       </div>
       <div class="card red">
-        <h4>4-2-1：<code>%s</code> 没有结尾 + 局部 buffer</h4>
-        <p>换行时写 <code>'\0'</code>；<code>Printf</code> 的 <code>char tx_buffer[100]</code> 不能交给 <code>_IT</code> 异步发送；<code>len</code> 可能超过 100。三条都修，才稳。</p>
+        <h4>4-2-1：memcmp + 没有 NUL + 函数名</h4>
+        <p><code>ReadCmd()</code> 里把 <code>memcmp</code> 改成 <code>memcpy</code>；行尾写 <code>'\0'</code> 而不是 <code>'\n'</code>；头文件和源文件的 <code>UART_ReadCmd</code> / <code>ReadCmd</code> 统一。三条都修，<code>strcmp</code> 才能工作。</p>
       </div>
       <div class="card red">
         <h4>4-3 / 4-4：buffer 所有权</h4>
-        <p>4-3 的 TX/RX 共用 <code>receive_data</code>；4-4 回调立刻重启 DMA，main 还没读就可能被覆盖。先明确“这块 buffer 现在归谁”，再谈性能。</p>
+        <p>4-3 的 TX/RX 共用 <code>rx_data</code>；4-4 回调立刻重启 DMA，main 还没读就可能被覆盖。先明确“这块 buffer 现在归谁”，再谈性能。</p>
       </div>
     </div>
 
@@ -2505,7 +2555,7 @@ int RB_Get(ringbuf_t *r, uint8_t *b)
         __HAL_UART_CLEAR_OREFLAG(huart);
 
         /* 重新挂接收：中断版 */
-        HAL_UART_Receive_IT(huart, &amp;s_rx_byte, 1);
+        HAL_UART_Receive_IT(huart, &amp;rx_data, 1);
 
         /* 如果是 DMA 版，则重新 ReceiveToIdle_DMA + 关 HT */
         /* HAL_UARTEx_ReceiveToIdle_DMA(huart, rx_dma, sizeof(rx_dma)); */

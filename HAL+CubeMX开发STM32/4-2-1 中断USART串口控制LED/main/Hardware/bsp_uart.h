@@ -3,7 +3,7 @@
 
 #include "main.h"
 
-#define RX_LINE_MAX 64
+#define RX_LINE_MAX 64 
 
 void UART_Init(UART_HandleTypeDef *huart);
 

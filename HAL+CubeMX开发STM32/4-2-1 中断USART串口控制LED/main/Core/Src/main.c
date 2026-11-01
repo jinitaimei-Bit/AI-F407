@@ -139,7 +139,29 @@ int main(void)
 //			}
 //		}
 
-		
+    /*
+		 * @注意: LEDx_ON和LEDx_OFF，在相同的x下不能同时执行
+		 * @解决: 相同x下用if - else if，同时要约定发送串口的数据格式
+		 */
+		if(UART_ReadCmd(my_cmd) == 1)
+    {
+      if(strstr((char *)my_cmd, "LED1 ON") != NULL)
+      {
+        LED1_ON();
+      }
+      else if(strstr((char *)my_cmd, "LED1 OFF") != NULL)
+      {
+        LED1_OFF();
+      }
+      if(strstr((char *)my_cmd, "LED2 ON") != NULL)
+      {
+        LED2_ON();
+      }
+      else if(strstr((char *)my_cmd, "LED2 OFF") != NULL)
+      {
+        LED2_OFF();
+      }
+    }
     
     
     
