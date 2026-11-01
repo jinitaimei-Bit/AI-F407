@@ -1,0 +1,1980 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1720">
+  <meta name="description" content="STM32 PID 算法图解教程：从 01 基础驱动到 16 倒立摆，逐行拆解江协科技 PID 全套源码；位置式/增量式、积分限幅/分离/变速、微分先行/不完全微分、死区偏移、双环串级、结构体封装，附可拖动 Kp/Ki/Kd 的实时仿真与 F407 HAL 对照。">
+  <title>PID 实验室｜从一次阶跃到倒立摆（源码逐行版）</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1720'/%3E%3Cpath d='M10 40c8 0 10-18 18-18s10 12 18 12 8-8 8-8' fill='none' stroke='%2338d6c4' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="reading-progress" aria-hidden="true"><span id="reading-progress-bar"></span></div>
+
+  <header class="topbar">
+    <a class="brand" href="#map" aria-label="PID Lab 首页">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M3 26c5 0 6-9 11-9s6 6 11 6 5-5 8-5"/></svg>
+      <span>PID<span class="brand-dot">·</span>LAB</span>
+    </a>
+    <div class="topbar-meta">
+      <span class="board-badge">F103 SPL</span>
+      <span class="badge-connector">×</span>
+      <span class="board-badge accent">F407 HAL</span>
+    </div>
+    <button class="menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar" aria-label="打开章节目录">
+      <span></span><span></span><span></span>
+    </button>
+  </header>
+
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebar" aria-label="章节目录">
+      <div class="sidebar-inner">
+        <p class="sidebar-label">学习路径 · 16 个工程</p>
+        <nav>
+          <a class="nav-link" href="#map"><span>00</span>学习地图</a>
+          <a class="nav-link" href="#loop"><span>01</span>从开环到闭环</a>
+          <a class="nav-link" href="#position"><span>02</span>位置式 PID</a>
+          <a class="nav-link" href="#incremental"><span>03</span>增量式 PID</a>
+          <a class="nav-link" href="#integral-clamp"><span>04</span>积分限幅</a>
+          <a class="nav-link" href="#separation"><span>05</span>积分分离</a>
+          <a class="nav-link" href="#variable"><span>06</span>变速积分</a>
+          <a class="nav-link" href="#dfirst"><span>07</span>微分先行</a>
+          <a class="nav-link" href="#incomplete"><span>08</span>不完全微分</a>
+          <a class="nav-link" href="#deadzone"><span>09</span>死区与偏移</a>
+          <a class="nav-link" href="#cascade"><span>10</span>双环串级</a>
+          <a class="nav-link" href="#library"><span>11</span>封装成库</a>
+          <a class="nav-link" href="#pendulum"><span>12</span>倒立摆</a>
+          <a class="nav-link" href="#mecanum"><span>13</span>麦轮小车</a>
+          <a class="nav-link" href="#tuning"><span>14</span>调参手册</a>
+        </nav>
+        <div class="sidebar-note">
+          <span class="status-dot"></span>
+          <p>每个算法都有<br><strong>可拖动仿真</strong><br>和真实工程代码出处</p>
+        </div>
+      </div>
+    </aside>
+    <div class="sidebar-scrim" id="sidebar-scrim" aria-hidden="true"></div>
+
+    <main id="main-content">
+
+      <section class="hero section-anchor" id="hero">
+        <div class="hero-grid" aria-hidden="true"></div>
+        <div class="hero-content">
+          <p class="eyebrow">STM32 · 源码逐行 · 可交互</p>
+          <h1>先把误差<span>算清楚</span>，<br>再让电机听话。</h1>
+          <p class="hero-lead">这是一份对着 <strong>江协科技「算法 1-1 PID 全套」16 个工程</strong>写的图解笔记：每一行 PID 代码都能查到出处，每一个算法都能拖动 Kp / Ki / Kd 看结果。从开环 PWM 讲到双环串级，最后用倒立摆收口，直接接上你的四轮麦轮小车。</p>
+          <div class="hero-actions">
+            <a class="button primary" href="#map">先看学习地图</a>
+            <a class="button ghost" href="#position">直接拖参数试 PID</a>
+          </div>
+          <div class="badges">
+            <span class="pill">16 个工程</span>
+            <span class="pill blue">F103 SPL / F407 HAL 对照</span>
+            <span class="pill gray">6 个可交互仿真</span>
+            <span class="pill warn">含调参速查表</span>
+          </div>
+        </div>
+
+        <div class="hero-instrument" aria-label="PID 控制环：目标、误差、PID、PWM、电机、编码器">
+          <div class="instrument-head">
+            <span>CONTROL LOOP / 1 kHz TICK</span>
+            <span class="live-label"><i></i>RUNNING</span>
+          </div>
+          <div class="loop-visual">
+            <div class="loop-node"><small>TARGET</small><strong>+80</strong><span>目标值</span></div>
+            <div class="loop-arrow">→</div>
+            <div class="loop-node accent"><small>ERROR</small><strong>e</strong><span>目标 − 实际</span></div>
+            <div class="loop-arrow">→</div>
+            <div class="loop-node"><small>PID</small><strong>Kp·Ki·Kd</strong><span>算出输出</span></div>
+          </div>
+          <div class="loop-visual">
+            <div class="loop-node orange"><small>PWM</small><strong>0…100</strong><span>TIM2_CH1</span></div>
+            <div class="loop-arrow">→</div>
+            <div class="loop-node"><small>MOTOR</small><strong>直流电机</strong><span>PB12/PB13 换向</span></div>
+            <div class="loop-arrow">→</div>
+            <div class="loop-node teal"><small>ENCODER</small><strong>TIM3</strong><span>PA6 / PA7</span></div>
+          </div>
+          <div class="feedback-line">
+            <span>反馈</span><i></i><strong>编码器 → 实际值</strong>
+          </div>
+          <div class="instrument-foot"><span>F103C8 · TIM1 = 1 ms</span><span>控制周期 40 ms</span></div>
+        </div>
+      </section>
+
+      <section class="content-section section-anchor" id="map">
+        <div class="section-heading">
+          <div class="chapter-number">00</div>
+          <div>
+            <p class="eyebrow">START HERE / ONE LOOP</p>
+            <h2>一张地图：16 个工程，其实只做了一件事</h2>
+            <p>把所有工程摊开看，你会发现它们都在同一个闭环上做文章：<b>测量 → 比较 → 修正</b>。位置式和增量式是两种写法，积分和微分的各种改进是给三项加"保险"，双环是把一个环套进另一个环，倒立摆则是把前面所有技巧同时用上。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>知道自己现在学的这个工程，在整条链路的哪个位置；能说出 16 个工程各自"新增了哪一行代码"。</p>
+          </div>
+        </div>
+
+        <div class="callout important">
+          <span class="callout-mark">1</span>
+          <div>
+            <strong>一句话抓住 PID</strong>
+            <p>PID 不控制"电机应该转多快"，它只做一件事：<b>把「目标 − 实际」这个误差，按比例、按历史、按趋势，换算成一个 PWM 值</b>。比例看现在，积分看过去，微分看未来。</p>
+          </div>
+        </div>
+
+        <h3 class="subheading">一条完整控制链：从旋钮到电机</h3>
+        <div class="hw-flow">
+          <div class="hardware-block"><small>人 / 旋钮</small><strong>目标值</strong><span>电位器 ADC 0~4095</span></div>
+          <div class="hardware-arrow"><span>设定</span>→</div>
+          <div class="hardware-block orange"><small>比较</small><strong>误差 e</strong><span>目标 − 实际</span></div>
+          <div class="hardware-arrow"><span>送进</span>→</div>
+          <div class="hardware-block violet"><small>算法</small><strong>PID</strong><span>Kp · Ki · Kd</span></div>
+          <div class="hardware-arrow"><span>算出</span>→</div>
+          <div class="hardware-block blue"><small>执行</small><strong>PWM</strong><span>CCR 0~100</span></div>
+          <div class="hardware-arrow"><span>驱动</span>→</div>
+          <div class="hardware-block teal"><small>被控对象</small><strong>直流电机</strong><span>PB12/13 换向</span></div>
+        </div>
+        <div class="feedback-band">
+          <span>实际值 ← 编码器 TIM3</span><i></i><strong>这一圈，每 40 ms 走一次</strong>
+        </div>
+
+        <h3 class="subheading">16 个工程，逐个对号入座</h3>
+        <div class="comparison-table-wrap">
+          <table class="param-table">
+            <thead><tr><th>编号</th><th>工程</th><th>比上一个多了什么</th><th>关键代码</th><th>本文</th></tr></thead>
+            <tbody>
+              <tr><td>01</td><td>基础驱动代码</td><td>电机、编码器、OLED、电位器、串口全部就位，还没有闭环</td><td><code>main.c</code> 里轮询显示</td><td>01</td></tr>
+              <tr><td>02</td><td>位置式 PID 定速</td><td>第一次闭环：把误差变成 PWM</td><td><code>Out = Kp*e + Ki*Σe + Kd*Δe</code></td><td>02</td></tr>
+              <tr><td>03</td><td>增量式 PID 定速</td><td>换一种写法：只算"这一拍该加多少"</td><td><code>Out += Kp*Δe + Ki*e + Kd*Δ²e</code></td><td>03</td></tr>
+              <tr><td>04</td><td>位置式 PID 定位置</td><td>实际值从"速度"换成"位置"（编码器增量累加）</td><td><code>Actual += Encoder_Get()</code></td><td>02</td></tr>
+              <tr><td>05</td><td>增量式 PID 定位置</td><td>同上，改用增量式</td><td>同上</td><td>03</td></tr>
+              <tr><td>06</td><td>积分限幅</td><td>给积分项设上限，防止憋爆</td><td><code>if (ErrorInt &gt; 500) …</code></td><td>04</td></tr>
+              <tr><td>07</td><td>积分分离</td><td>大误差时干脆不积分</td><td><code>if (fabs(Error0) &lt; 50)</code></td><td>05</td></tr>
+              <tr><td>08</td><td>变速积分</td><td>误差越大，积分越慢（连续过渡）</td><td><code>C = 1/(0.2*|e|+1)</code></td><td>06</td></tr>
+              <tr><td>09</td><td>微分先行</td><td>微分只对实际值做，目标突变不再冲击</td><td><code>-Kd*(Actual-Actual1)</code></td><td>07</td></tr>
+              <tr><td>10</td><td>不完全微分</td><td>给微分项加一阶低通，抗噪声</td><td><code>(1-a)*Kd*Δe + a*DifOut</code></td><td>08</td></tr>
+              <tr><td>11</td><td>输出偏移 + 输入死区</td><td>对付电机启动死区与目标附近抖动</td><td><code>|e|&lt;5 → 0；Out±6</code></td><td>09</td></tr>
+              <tr><td>12</td><td>双环 PID</td><td>位置环套速度环，内环 2 ms、外环 40 ms</td><td><code>InnerTarget = OuterOut</code></td><td>10</td></tr>
+              <tr><td>13</td><td>双环 + 代码封装</td><td>把散落的变量收进 <code>PID_t</code> 结构体</td><td><code>PID_Update(&amp;pid)</code></td><td>11</td></tr>
+              <tr><td>14</td><td>角度传感器驱动</td><td>多一个 ADC 通道读角度，为倒立摆做准备</td><td><code>AD_GetValue()</code> · PB0</td><td>12</td></tr>
+              <tr><td>15</td><td>倒立摆</td><td>角度环 + 位置环，串级 + 保护</td><td>5 ms / 50 ms 双节拍</td><td>12</td></tr>
+              <tr><td>16</td><td>倒立摆自动启摆</td><td>先用力摆动，再切闭环接住</td><td>状态机 + 串级</td><td>12</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout tip">
+          <span class="callout-mark">2</span>
+          <div>
+            <strong>这份笔记怎么用</strong>
+            <p>每个算法章节都按同一个顺序写：<b>先说要解决什么问题 → 再看公式 → 然后逐行读真实代码 → 最后拖仿真验证</b>。仿真里的默认参数是调过的，打开就能看到"教科书上的那条曲线"，改坏了按「重新开始」即可。</p>
+          </div>
+        </div>
+
+        <div class="audience-note">
+          <strong>推荐读法</strong>
+          <span>零基础：00 → 01 → 02 → 03，先把闭环跑起来</span>
+          <span>会写代码但调不好：直接看 04–09 和 14</span>
+          <span>要上小车：10 → 11 → 12 → 13 顺着看</span>
+        </div>
+      </section>
+      <section class="content-section section-anchor" id="loop">
+        <div class="section-heading">
+          <div class="chapter-number">01</div>
+          <div>
+            <p class="eyebrow">OPEN LOOP → CLOSED LOOP</p>
+            <h2>先承认一件事：开环 PWM 根本控制不了转速</h2>
+            <p>工程 01 把所有硬件都调通了：电机能转、编码器能读数、OLED 能显示。但它只会"给多少 PWM 就转多快"。电池从 8.4 V 掉到 7.4 V、轮子压到地上、地面从瓷砖换成地毯——同一个 PWM，转速全变。这就是 PID 要解决的问题。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>能说清楚"测量、比较、修正"三件事分别由哪个外设完成，并知道控制周期为什么定在 40 ms 而不是 1 ms。</p>
+          </div>
+        </div>
+
+        <div class="compare-grid">
+          <div class="compare-col">
+            <header><h4>开环：给多少转多少</h4><span class="tag">工程 01</span></header>
+            <p><code>Motor_SetPWM(50)</code> 之后就不管了。转速 = PWM × 电机常数 × 电池电压 − 负载。</p>
+            <ul>
+              <li>电压掉 0.5 V，转速直接掉</li>
+              <li>压到地上，转速掉得更多</li>
+              <li>程序完全不知道发生了什么</li>
+            </ul>
+          </div>
+          <div class="compare-col">
+            <header><h4>闭环：差多少补多少</h4><span class="tag">工程 02 起</span></header>
+            <p>先量出实际转速，和目标相减得到误差，再让 PID 决定这次该给多少 PWM。</p>
+            <ul>
+              <li>负载变大 → 转速掉 → 误差变大 → 自动加 PWM</li>
+              <li>电压变低 → 同样自动补偿</li>
+              <li>代价：必须有传感器，且要调参数</li>
+            </ul>
+          </div>
+        </div>
+
+        <h3 class="subheading">闭环的三件事，分别落在哪个外设上</h3>
+        <div class="key-grid">
+          <div class="key-card"><small>01 / 测量</small><strong>编码器 TIM3</strong><p>PA6、PA7 接编码器 A/B 相。硬件自动根据相位加减 CNT，每 40 ms 读一次并清零，得到"这段时间转了多少格"。</p></div>
+          <div class="key-card"><small>02 / 比较</small><strong>一个减法</strong><p><code>Error0 = Target - Actual</code>。正误差说明慢了，负误差说明快了。所有算法都从这里开始。</p></div>
+          <div class="key-card"><small>03 / 修正</small><strong>PWM TIM2_CH1</strong><p>PA0 输出 20 kHz、CCR 0~100 的 PWM；PB12 / PB13 两个 GPIO 决定正反转。</p></div>
+        </div>
+
+        <div class="comparison-table-wrap">
+          <table class="param-table">
+            <thead><tr><th>信号</th><th>从哪来</th><th>外设 / 通道</th><th>引脚</th><th>范围</th></tr></thead>
+            <tbody>
+              <tr><td>目标值</td><td>4 个电位器旋钮</td><td>ADC2 规则组 ch2~ch5</td><td><code>PA2 / PA3 / PA4 / PA5</code></td><td>0~4095 → 归一化</td></tr>
+              <tr><td>实际速度</td><td>两次读数的编码器增量</td><td>TIM3 编码器接口</td><td><code>PA6 / PA7</code></td><td>约 ±408 / 圈·40 ms</td></tr>
+              <tr><td>实际位置</td><td>增量不断累加</td><td>纯软件</td><td>—</td><td>圈数 × 408</td></tr>
+              <tr><td>输出</td><td>PID 算出的 Out</td><td>TIM2_CH1，PWM1 模式</td><td><code>PA0</code></td><td>CCR 0~100</td></tr>
+              <tr><td>方向</td><td>Out 的正负</td><td>GPIO 推挽输出</td><td><code>PB12 / PB13</code></td><td>一高一低</td></tr>
+              <tr><td>控制节拍</td><td>TIM1 更新中断</td><td>TIM1，1 ms 一次</td><td>—</td><td>分频 40 → 40 ms</td></tr>
+              <tr><td>波形输出</td><td>串口打印三个数</td><td>USART1</td><td><code>PA9 / PA10</code></td><td>9600 8N1</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout important">
+          <span class="callout-mark">1</span>
+          <div>
+            <strong>为什么是 1 ms 中断，却 40 ms 才算一次 PID？</strong>
+            <p>1 ms 中断是为了给按键、显示这类"需要及时响应"的事留节拍；而电机本身有惯性（时间常数约 0.1 s），40 ms 采样一次已经足够，算太快只会把编码器噪声放大成抖动。<b>控制周期要明显小于机械响应时间，但没必要等于中断周期。</b>30~50 ms 是这个套件上好用的区间。</p>
+          </div>
+        </div>
+
+        <h3 class="subheading">所有章节共用的中断骨架</h3>
+        <div class="code-comparison" data-tab-group="loop-skeleton">
+          <div class="code-header">
+            <div class="tab-list" role="tablist" aria-label="代码对照">
+              <button class="tab active" id="t-loop-spl" type="button" role="tab" aria-selected="true" aria-controls="p-loop-spl" data-tab-target="p-loop-spl">F103 SPL</button>
+              <button class="tab" id="t-loop-hal" type="button" role="tab" aria-selected="false" aria-controls="p-loop-hal" data-tab-target="p-loop-hal" tabindex="-1">F407 HAL</button>
+            </div>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+          <div class="tab-panel active" id="p-loop-spl" role="tabpanel" aria-labelledby="t-loop-spl">
+<pre><code>/* System/Timer.c：TIM1，72 MHz / 72 = 1 MHz，1 MHz / 1000 = 1 kHz */
+TIM_TimeBaseInitStructure.TIM_Prescaler = 72 - 1;      /* PSC */
+TIM_TimeBaseInitStructure.TIM_Period    = 1000 - 1;    /* ARR → 1 ms */
+TIM_ITConfig(TIM1, TIM_IT_Update, ENABLE);
+NVIC_InitStructure.NVIC_IRQChannel = TIM1_UP_IRQn;
+
+void TIM1_UP_IRQHandler(void)
+{
+    static uint16_t Count;              /* 函数退出后值还在 */
+
+    if (TIM_GetITStatus(TIM1, TIM_IT_Update) == SET)
+    {
+        Key_Tick();                     /* 每 1 ms：按键扫描 */
+
+        Count++;
+        if (Count &gt;= 40)                 /* 每 40 ms：进入控制节拍 */
+        {
+            Count = 0;
+
+            Actual = Encoder_Get();     /* ① 量：读编码器增量 */
+
+            /* ② 比 和 ③ 修，从下一章开始往这里填 */
+
+            TIM_ClearITPendingBit(TIM1, TIM_IT_Update);
+        }
+    }
+}</code></pre>
+          </div>
+          <div class="tab-panel" id="p-loop-hal" role="tabpanel" aria-labelledby="t-loop-hal" hidden>
+<pre><code>/* CubeMX：TIM1 → Internal Clock
+   PSC = 168 - 1，ARR = 1000 - 1，Update Interrupt 打开
+   F407 的 TIM1 挂在 APB2，定时器时钟 168 MHz */
+HAL_TIM_Base_Start_IT(&amp;htim1);
+
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+    static uint16_t count;
+
+    if (htim-&gt;Instance != TIM1) return;   /* 其它定时器的回调也走这里 */
+
+    Key_Tick();                           /* 1 ms */
+
+    if (++count &gt;= 40)                     /* 40 ms */
+    {
+        count = 0;
+
+        Actual = Encoder_Get();           /* ① 量 */
+
+        /* ② 比 和 ③ 修 放这里 */
+    }
+}</code></pre>
+          </div>
+          <p class="code-caption">出处：<code>程序源码-有注释版/02-位置式PID定速控制/User/main.c</code>（骨架完全一致，后面只改中间三行）。</p>
+        </div>
+
+        <h3 class="subheading">先动手：只有比例，会发生什么</h3>
+        <div class="sim-card" data-sim="p-only">
+          <div class="sim-head">
+            <div class="sim-title">纯 P 控制：静差是数学决定的，不是你调得不够好<small>拖动 Kp · 目标 80 · 电机一阶模型 τ = 0.45 s</small></div>
+            <span class="sim-live"><i></i>运行中</span>
+          </div>
+          <div class="sim-body">
+            <div class="sim-stage">
+              <div class="sim-canvas-wrap">
+                <canvas class="sim-canvas" data-role="response" aria-label="纯 P 控制的阶跃响应曲线"></canvas>
+                <canvas class="sim-canvas terms" data-role="terms" aria-label="P I D 三项分解"></canvas>
+              </div>
+              <div class="sim-legend" data-role="legend"></div>
+            </div>
+            <div class="sim-controls" data-role="controls"></div>
+          </div>
+          <div class="sim-foot">
+            <span><strong>看这里</strong>：实际值最后停在哪？和 80 差多少？</span>
+            <span class="sim-hint">输出被限幅在 ±100</span>
+          </div>
+        </div>
+
+        <div class="callout warn">
+          <span class="callout-mark">!</span>
+          <div>
+            <strong>第一次上电先查极性</strong>
+            <p>给一个正的 <code>Out</code>，电机必须往"能让编码器读数变大"的方向转。如果反了，误差会被越拉越大，PWM 很快冲满——这就是正反馈飞车。<b>接线反了就换电机两根线，或把 <code>Out</code> 取负</b>，不要试图用调参数解决。</p>
+          </div>
+        </div>
+
+        <h3 class="subheading">同一套逻辑搬到 F407：只差时钟和 HAL 调用</h3>
+        <div class="comparison-table-wrap">
+          <table class="param-table">
+            <thead><tr><th>项目</th><th>F103C8（本套件）</th><th>F407ZGT6（你的板子）</th><th>怎么改</th></tr></thead>
+            <tbody>
+              <tr><td>主频 / 定时器时钟</td><td>72 MHz</td><td>168 MHz（APB2 定时器）</td><td>TIM1 的 PSC 从 <code>71</code> 改成 <code>167</code></td></tr>
+              <tr><td>1 ms 节拍</td><td>TIM1：PSC 71 / ARR 999</td><td>TIM1：PSC 167 / ARR 999</td><td>CubeMX 里填，代码只调用 <code>HAL_TIM_Base_Start_IT</code></td></tr>
+              <tr><td>PWM 20 kHz</td><td>TIM2：PSC 35 / ARR 99（2 MHz / 100）</td><td>TIM2：PSC 41 / ARR 99（84 MHz / 42 = 2 MHz）</td><td>本工程 TIM2 挂 APB1，定时器时钟 84 MHz</td></tr>
+              <tr><td>编码器</td><td>TIM3，PA6/PA7</td><td>TIM3，PA6/PA7（同样可用）</td><td><code>HAL_TIM_Encoder_Start(&amp;htim3, TIM_CHANNEL_ALL)</code></td></tr>
+              <tr><td>电位器</td><td>PA2~PA5 四路（ADC2）</td><td>板上只有 PA5 一路（ADC1_IN5）</td><td>其余参数改用按键 / 串口 / 固定值</td></tr>
+              <tr><td>OLED / 串口</td><td>软件 IIC / USART1 PA9、PA10</td><td>PB8 / PB9 / USART1 PA9、PA10</td><td>HAL 的 I2C 或继续用软件 IIC 驱动</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout tip">
+          <span class="callout-mark">2</span>
+          <div>
+            <strong>F407 上少了两样东西</strong>
+            <p>这块板子没有电机驱动和编码器接口，需要外接 TB6612 / DRV8833 一类的驱动板和带编码器的电机；电位器也只有一路。<b>所以后面所有"4 个旋钮调参"的代码，在 F407 上要么改成按键加减，要么用串口发参数。</b>算法本身一行都不用改。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="content-section section-anchor" id="position">
+        <div class="section-heading">
+          <div class="chapter-number">02</div>
+          <div>
+            <p class="eyebrow">POSITIONAL FORM</p>
+            <h2>位置式 PID：把"从开始到现在的账"一次算清</h2>
+            <p>工程 02（定速）和 04（定位置）用的是同一个公式，区别只在 <code>Actual</code> 是"速度"还是"位置"。它的思路很直白：把历史上所有误差加起来（积分），再乘上权重，直接算出这次该给多少 PWM。输出是<b>绝对值</b>，所以叫位置式。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>能默写位置式公式，说清 <code>Error1</code>、<code>ErrorInt</code> 两个变量的更新顺序，并解释为什么输出必须限幅到 ±100。</p>
+          </div>
+        </div>
+
+        <div class="formula-panel">
+          <div class="formula-main">
+            Out = <em>Kp</em>·e + <em>Ki</em>·Σe + <em>Kd</em>·(e − e₁)<br>
+            <span style="font-size:.62em;color:#64757b">e = 目标 − 实际　　Σe = 历次误差累加　　e₁ = 上一次误差</span>
+          </div>
+          <div class="formula-side">
+            <b>三个权重，三种性格。</b>Kp 看"现在差多少"，Ki 看"过去一直差多少"，Kd 看"误差正在变好还是变坏"。最后一项里 <code>e − e₁</code> 就是误差的变化量，乘上 Kd 相当于"预判"。
+          </div>
+        </div>
+
+        <div class="term-grid">
+          <div class="term-card p">
+            <h4><i></i>P · 比例</h4>
+            <p>误差越大，输出越大。单独用它就能让电机转起来，但永远差一点点——因为要维持输出，就必须保留一个误差。</p>
+            <code>Kp * Error0</code>
+            <span class="analogy">像开车：离目标越远，油门踩得越深。</span>
+          </div>
+          <div class="term-card i">
+            <h4><i></i>I · 积分</h4>
+            <p>把历史误差一直累加。只要还有一点点误差没消掉，累加值就会继续长，输出继续加，直到误差归零。</p>
+            <code>Ki * ErrorInt</code>
+            <span class="analogy">像记账：欠一天补一天，迟早还清。</span>
+          </div>
+          <div class="term-card d">
+            <h4><i></i>D · 微分</h4>
+            <p>看误差的变化速度。误差快速缩小的时候，D 项会反向拉一把，防止冲过头；它不消除静差，只是让过程更稳。</p>
+            <code>Kd * (Error0 - Error1)</code>
+            <span class="analogy">像刹车：快到了就提前松油门。</span>
+          </div>
+        </div>
+
+        <h3 class="subheading">逐行读真实代码（工程 02）</h3>
+        <div class="code-comparison" data-tab-group="pid02">
+          <div class="code-header">
+            <div class="tab-list" role="tablist" aria-label="代码对照">
+              <button class="tab active" id="t-02-spl" type="button" role="tab" aria-selected="true" aria-controls="p-02-spl" data-tab-target="p-02-spl">F103 SPL</button>
+              <button class="tab" id="t-02-hal" type="button" role="tab" aria-selected="false" aria-controls="p-02-hal" data-tab-target="p-02-hal" tabindex="-1">F407 HAL</button>
+            </div>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+          <div class="tab-panel active" id="p-02-spl" role="tabpanel" aria-labelledby="t-02-spl">
+<pre><code>void TIM1_UP_IRQHandler(void)
+{
+    static uint16_t Count;
+
+    if (TIM_GetITStatus(TIM1, TIM_IT_Update) == SET)
+    {
+        Key_Tick();
+
+        Count++;
+        if (Count &gt;= 40)                    /* 40 ms 一次 */
+        {
+            Count = 0;
+
+            Actual = Encoder_Get();         /* 实际速度 = 编码器增量 */
+
+            Error1 = Error0;                /* ① 先存旧误差 */
+            Error0 = Target - Actual;       /* ② 再算新误差，顺序不能反 */
+
+            if (Ki != 0)                    /* ③ Ki 为 0 时不让积分累积 */
+            {
+                ErrorInt += Error0;
+            }
+            else
+            {
+                ErrorInt = 0;
+            }
+
+            Out = Kp * Error0               /* ④ 位置式公式 */
+                + Ki * ErrorInt
+                + Kd * (Error0 - Error1);
+
+            if (Out &gt;  100) {Out =  100;}    /* ⑤ 输出限幅 */
+            if (Out &lt; -100) {Out = -100;}
+
+            Motor_SetPWM(Out);              /* ⑥ 交给电机 */
+        }
+
+        TIM_ClearITPendingBit(TIM1, TIM_IT_Update);
+    }
+}</code></pre>
+          </div>
+          <div class="tab-panel" id="p-02-hal" role="tabpanel" aria-labelledby="t-02-hal" hidden>
+<pre><code>/* 与 F103 版逐行对应：
+   Encoder_Get() → 软件仍可复刻（读一次 CNT 再清零）
+   Motor_SetPWM() → HAL 写 CCR + 两个方向脚
+   变的只是"库函数名字"，算法三行一模一样 */
+
+float Target, Actual, Out;
+float Kp, Ki, Kd;
+float Error0, Error1, ErrorInt;
+
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+    static uint16_t count;
+
+    if (htim-&gt;Instance != TIM1) return;
+
+    Key_Tick();
+
+    if (++count &gt;= 40)
+    {
+        count = 0;
+
+        Actual = Encoder_Get();
+
+        Error1 = Error0;
+        Error0 = Target - Actual;
+
+        if (Ki != 0) ErrorInt += Error0;
+        else         ErrorInt = 0;
+
+        Out = Kp * Error0 + Ki * ErrorInt + Kd * (Error0 - Error1);
+
+        if (Out &gt;  100) Out =  100;
+        if (Out &lt; -100) Out = -100;
+
+        Motor_SetPWM((int8_t)Out);
+    }
+}</code></pre>
+          </div>
+          <p class="code-caption">出处：<code>程序源码-有注释版/02-位置式PID定速控制/User/main.c</code>；04 定位置版只把 <code>Actual = Encoder_Get()</code> 换成 <code>Actual += Encoder_Get()</code>。</p>
+        </div>
+
+        <div class="callout important">
+          <span class="callout-mark">1</span>
+          <div>
+            <strong>四个容易写错的地方</strong>
+            <p><b>①</b> <code>Error1 = Error0</code> 必须在 <code>Error0 = ...</code> 之前，写反了微分项永远为 0。<b>②</b> 限幅是 ±100，因为 <code>Motor_SetPWM</code> 的形参是 <code>int8_t</code>，超过 127 会溢出成负数，电机直接反转。<b>③</b> 输出限幅要在送电机之前，不能先送再限。<b>④</b> <code>static uint16_t Count</code> 必须写 <code>static</code>，否则每次进中断都从随机值开始。</p>
+          </div>
+        </div>
+
+        <h3 class="subheading">拖一拖：P、I、D 各自在曲线上干了什么</h3>
+        <div class="sim-card" data-sim="position-pid">
+          <div class="sim-head">
+            <div class="sim-title">位置式 PID：从"有静差"到"超调"，再收回来<small>拖动三个滑块 · 曲线下方是 P / I / D 三项各自的贡献</small></div>
+            <span class="sim-live"><i></i>运行中</span>
+          </div>
+          <div class="sim-body">
+            <div class="sim-stage">
+              <div class="sim-canvas-wrap">
+                <canvas class="sim-canvas" data-role="response" aria-label="位置式 PID 阶跃响应"></canvas>
+                <canvas class="sim-canvas terms" data-role="terms" aria-label="P I D 三项分解"></canvas>
+              </div>
+              <div class="sim-legend" data-role="legend"></div>
+            </div>
+            <div class="sim-controls" data-role="controls"></div>
+          </div>
+          <div class="sim-foot">
+            <span><strong>顺序</strong>：「只有 P」→「加 I 消静差」→「I 太猛」→「标准组」。</span>
+            <span class="sim-hint">点「冻结对照」可把当前曲线留成灰虚线</span>
+          </div>
+        </div>
+
+        <div class="callout tip">
+          <span class="callout-mark">2</span>
+          <div>
+            <strong>为什么在这台电机上 D 几乎看不出来？</strong>
+            <p>因为一开始输出就冲到 100 饱和了，D 项再大也没有空间起作用。<b>D 真正的战场是"目标小幅突变"和"测量噪声"</b>——那正是第 07、08 两章的内容。不要因为这里拖动 Kd 没反应就以为它没用。</p>
+          </div>
+        </div>
+
+        <ul class="check-list">
+          <li><strong>能算出来：</strong>目标 80、实际 50、Kp 1.2 时，P 项输出是 36。</li>
+          <li><strong>能说清：</strong>为什么 Ki 设置成 0 时代码要把 <code>ErrorInt</code> 清零（调试时防止积分偷偷憋大）。</li>
+          <li><strong>能判断：</strong>曲线一直在目标上方下不来，应该先减 Ki 还是减 Kp？（先减 Ki，积分是"慢性"的）</li>
+        </ul>
+      </section>
+
+      <section class="content-section section-anchor" id="incremental">
+        <div class="section-heading">
+          <div class="chapter-number">03</div>
+          <div>
+            <p class="eyebrow">INCREMENTAL FORM</p>
+            <h2>增量式 PID：每次只算"这一拍该加多少"</h2>
+            <p>工程 03（定速）和 05（定位置）换了个写法：不再算输出的绝对值，而是算<b>输出的变化量 ΔOut</b>，然后累加到上次的输出上。两种写法在数学上是等价的，但在单片机上有完全不同的脾气。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>能由位置式推导出增量式，说出它为什么"天生不怕积分饱和"，以及为什么它仍然需要输出限幅。</p>
+          </div>
+        </div>
+
+        <div class="formula-panel">
+          <div class="formula-main">
+            ΔOut = <em>Kp</em>·(e − e₁) + <em>Ki</em>·e + <em>Kd</em>·(e − 2e₁ + e₂)<br>
+            Out += ΔOut
+          </div>
+          <div class="formula-side">
+            <b>它是怎么来的：</b>把位置式写成 Out(n) − Out(n−1)，中间的 Σe 刚好抵消掉，只剩"这一次误差减上一次"。所以增量式<b>不需要保存积分累加值</b>，只要 Out、e₁、e₂ 三个数。
+          </div>
+        </div>
+
+        <div class="code-comparison" data-tab-group="pid03">
+          <div class="code-header">
+            <div class="tab-list" role="tablist" aria-label="代码对照">
+              <button class="tab active" id="t-03-spl" type="button" role="tab" aria-selected="true" aria-controls="p-03-spl" data-tab-target="p-03-spl">F103 SPL</button>
+              <button class="tab" id="t-03-hal" type="button" role="tab" aria-selected="false" aria-controls="p-03-hal" data-tab-target="p-03-hal" tabindex="-1">F407 HAL</button>
+            </div>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+          <div class="tab-panel active" id="p-03-spl" role="tabpanel" aria-labelledby="t-03-spl">
+<pre><code>Count++;
+if (Count &gt;= 40)
+{
+    Count = 0;
+
+    Actual = Encoder_Get();
+
+    Error2 = Error1;                    /* ① 三个误差依次后移 */
+    Error1 = Error0;
+    Error0 = Target - Actual;
+
+    Out += Kp * (Error0 - Error1)       /* ② 算的是增量 ΔOut */
+         + Ki * Error0
+         + Kd * (Error0 - 2 * Error1 + Error2);
+
+    if (Out &gt;  100) {Out =  100;}        /* ③ 累加之后才限幅 */
+    if (Out &lt; -100) {Out = -100;}
+
+    Motor_SetPWM(Out);
+}</code></pre>
+          </div>
+          <div class="tab-panel" id="p-03-hal" role="tabpanel" aria-labelledby="t-03-hal" hidden>
+<pre><code>/* 与 F103 完全一致，只是外层换成 HAL 的回调 */
+
+float Error0, Error1, Error2;   /* 注意：没有 ErrorInt */
+
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+    static uint16_t count;
+
+    if (htim-&gt;Instance != TIM1) return;
+    if (++count &lt; 40) return;
+    count = 0;
+
+    Actual = Encoder_Get();
+
+    Error2 = Error1;
+    Error1 = Error0;
+    Error0 = Target - Actual;
+
+    Out += Kp * (Error0 - Error1)
+         + Ki * Error0
+         + Kd * (Error0 - 2 * Error1 + Error2);
+
+    if (Out &gt;  100) Out =  100;
+    if (Out &lt; -100) Out = -100;
+
+    Motor_SetPWM((int8_t)Out);
+}</code></pre>
+          </div>
+          <p class="code-caption">出处：<code>程序源码-有注释版/03-增量式PID定速控制/User/main.c</code>。注意它比位置式少一个变量、多一个 <code>Error2</code>。</p>
+        </div>
+
+        <div class="comparison-table-wrap">
+          <table class="param-table">
+            <thead><tr><th>对比项</th><th>位置式</th><th>增量式</th></tr></thead>
+            <tbody>
+              <tr><td>要保存的状态</td><td>Out、e、e₁、Σe</td><td>Out、e、e₁、e₂</td></tr>
+              <tr><td>积分饱和</td><td>会：误差一直存在就一路涨</td><td>不会：输出被限幅后，累加自然停止</td></tr>
+              <tr><td>从手动切自动</td><td>可能突变（Out 是重算的）</td><td>平滑（在上次 Out 上继续加）</td></tr>
+              <tr><td>算错一次的影响</td><td>只错一拍，下一拍重算</td><td>错误会留在 Out 里，越积越偏</td></tr>
+              <tr><td>适合</td><td>位置控制、需要绝对输出</td><td>速度控制、带积分饱和风险的场合</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="sim-card" data-sim="increment-compare">
+          <div class="sim-head">
+            <div class="sim-title">同一组 Kp/Ki/Kd，两种写法的差别<small>先「冻结对照」，再切换算法，灰色虚线就是上一种</small></div>
+            <span class="sim-live"><i></i>运行中</span>
+          </div>
+          <div class="sim-body">
+            <div class="sim-stage">
+              <div class="sim-canvas-wrap">
+                <canvas class="sim-canvas" data-role="response" aria-label="位置式与增量式对比"></canvas>
+                <canvas class="sim-canvas terms" data-role="terms" aria-label="P I D 三项分解"></canvas>
+              </div>
+              <div class="sim-legend" data-role="legend"></div>
+            </div>
+            <div class="sim-controls" data-role="controls"></div>
+          </div>
+          <div class="sim-foot">
+            <span><strong>关键差异</strong>：增量式的输出永远不会"憋"在 100 上不下来。</span>
+            <span class="sim-hint">灰虚线 = 冻结的对照</span>
+          </div>
+        </div>
+
+        <div class="callout warn">
+          <span class="callout-mark">!</span>
+          <div>
+            <strong>增量式的两个坑</strong>
+            <p><b>① Out 的初值</b>：增量式靠累加，所以 <code>Out</code> 必须初始化为 0（或已知的起始占空比），否则上电第一拍就带着一个莫名其妙的输出。<b>② 限幅要在累加之后</b>：先限幅再加，等于没限，输出会一路爬升。</p>
+          </div>
+        </div>
+
+        <ul class="check-list">
+          <li><strong>能推导：</strong>把位置式两拍相减，得到增量式那条公式。</li>
+          <li><strong>能解释：</strong>为什么增量式不需要 <code>ErrorInt</code> 却仍然有积分作用。</li>
+          <li><strong>能选择：</strong>做麦轮小车的轮速环，你会用哪种？（增量式，天然抗饱和且切换平滑）</li>
+        </ul>
+      </section>
+      <section class="content-section section-anchor" id="integral-clamp">
+        <div class="section-heading">
+          <div class="chapter-number">04</div>
+          <div>
+            <p class="eyebrow">ANTI-WINDUP · 1</p>
+            <h2>积分限幅：别让积分在电机卡住时偷偷攒劲</h2>
+            <p>工程 06 特意加了一个 <code>MotorFlag</code> 来模拟电机故障，就是为了让你看到积分饱和：电机被卡住不转，误差一直存在，积分项一路累加。等故障解除，这个巨大的积分值会突然释放，电机猛地冲出去——参数怎么看都没问题，现象却很吓人。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>能复现"堵转 → 解除 → 猛冲"的过程，并能根据 <code>Ki × 限幅值</code> 估算积分项最大能贡献多少输出。</p>
+          </div>
+        </div>
+
+        <div class="compare-grid">
+          <div class="compare-col">
+            <header><h4>积分饱和是怎么发生的</h4><span class="tag">故障中</span></header>
+            <ul>
+              <li>电机卡住，<code>Actual</code> 一直是 0</li>
+              <li>误差一直是 100，每 40 ms 加一次</li>
+              <li>输出早就撞到 100 上限，但积分<b>还在涨</b></li>
+              <li>积分值可能涨到正常值的几十倍</li>
+            </ul>
+          </div>
+          <div class="compare-col">
+            <header><h4>解除之后为什么猛冲</h4><span class="tag">故障解除</span></header>
+            <ul>
+              <li>电机能转了，但积分项还留着巨款</li>
+              <li>输出立刻再次撞满，电机全速</li>
+              <li>要等误差反向且足够久，积分才降下来</li>
+              <li>表现：大幅超调 + 长时间震荡</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="code-comparison" data-tab-group="clamp">
+          <div class="code-header">
+            <div class="tab-list" role="tablist" aria-label="代码对照">
+              <button class="tab active" id="t-04-spl" type="button" role="tab" aria-selected="true" aria-controls="p-04-spl" data-tab-target="p-04-spl">F103 SPL</button>
+              <button class="tab" id="t-04-hal" type="button" role="tab" aria-selected="false" aria-controls="p-04-hal" data-tab-target="p-04-hal" tabindex="-1">F407 HAL</button>
+            </div>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+          <div class="tab-panel active" id="p-04-spl" role="tabpanel" aria-labelledby="t-04-spl">
+<pre><code>ErrorInt += Error0;                  /* 先正常累加 */
+
+/* 积分限幅：只限制积分这一项，不影响 P、D */
+if (ErrorInt &gt;  500) {ErrorInt =  500;}
+if (ErrorInt &lt; -500) {ErrorInt = -500;}
+
+Out = Kp * Error0 + Ki * ErrorInt + Kd * (Error0 - Error1);
+
+if (Out &gt;  100) {Out =  100;}
+if (Out &lt; -100) {Out = -100;}
+
+/* 工程 06 用 MotorFlag 模拟电机正常 / 故障 */
+if (MotorFlag) { Motor_SetPWM(Out); }   /* 正常 */
+else           { Motor_SetPWM(0);   }   /* 故障：卡死不转 */</code></pre>
+          </div>
+          <div class="tab-panel" id="p-04-hal" role="tabpanel" aria-labelledby="t-04-hal" hidden>
+<pre><code>/* 同一段逻辑，HAL 版没有任何区别（这层不依赖库） */
+
+#define INTEGRAL_MAX  500.0f
+
+ErrorInt += Error0;
+
+if (ErrorInt &gt;  INTEGRAL_MAX) ErrorInt =  INTEGRAL_MAX;
+if (ErrorInt &lt; -INTEGRAL_MAX) ErrorInt = -INTEGRAL_MAX;
+
+Out = Kp * Error0 + Ki * ErrorInt + Kd * (Error0 - Error1);
+
+if (Out &gt;  100) Out =  100;
+if (Out &lt; -100) Out = -100;
+
+HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, motorFault ? GPIO_PIN_SET : GPIO_PIN_RESET);
+Motor_SetPWM(motorFault ? 0 : (int8_t)Out);</code></pre>
+          </div>
+          <p class="code-caption">出处：<code>程序源码-有注释版/06-位置式PID定速控制-积分限幅/User/main.c</code>。</p>
+        </div>
+
+        <div class="callout important">
+          <span class="callout-mark">1</span>
+          <div>
+            <strong>限幅值该填多少？不是拍脑袋</strong>
+            <p>看的是"积分项最多贡献多少输出"：<code>Ki × 限幅值</code>。源代码里 <code>Ki</code> 调到 0.02 时，<code>500 × 0.02 = 10</code>，也就是积分最多贡献 10% 的 PWM，剩下的靠 P 项。<b>如果限幅值定得太小</b>（比如 <code>Ki × 上限 &lt; 稳态所需输出</code>），电机永远到不了目标——这正是仿真里把限幅改到 600 时会看到的现象。</p>
+          </div>
+        </div>
+
+        <div class="sim-card" data-sim="integral-lab" data-variant="clamp">
+          <div class="sim-head">
+            <div class="sim-title">积分限幅：堵转 1.5 秒，然后放开<small>第 2 秒自动堵转 · 默认选中「积分限幅」 · 可切回「基准 PID」对比</small></div>
+            <span class="sim-live"><i></i>运行中</span>
+          </div>
+          <div class="sim-body">
+            <div class="sim-stage">
+              <div class="sim-canvas-wrap">
+                <canvas class="sim-canvas" data-role="response" aria-label="积分限幅下的堵转恢复曲线"></canvas>
+                <canvas class="sim-canvas terms" data-role="terms" aria-label="P I D 三项分解"></canvas>
+              </div>
+              <div class="sim-legend" data-role="legend"></div>
+            </div>
+            <div class="sim-controls" data-role="controls"></div>
+          </div>
+          <div class="sim-foot">
+            <span><strong>操作</strong>：先点「基准 PID」看冲高，再点「积分限幅」看它被压住；底部「积分 Σe」读数会明显不同。</span>
+            <span class="sim-hint">仿真限幅 1600（Ki 0.04 → 最多出力 64）</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="content-section section-anchor" id="separation">
+        <div class="section-heading">
+          <div class="chapter-number">05</div>
+          <div>
+            <p class="eyebrow">ANTI-WINDUP · 2</p>
+            <h2>积分分离：误差还很大时，先别积分</h2>
+            <p>限幅是"限制积分的上限"，积分分离换了个思路：<b>限制积分的时机</b>。误差很大时（比如刚上电、目标突然跳变），说明离目标还远，这时候积分只会帮倒忙，不如干脆不积；等误差小到阈值以内，再让积分出来把静差抹掉。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>能写出积分分离的分支，并能判断阈值取得对不对（这是最容易翻车的地方）。</p>
+          </div>
+        </div>
+
+        <div class="code-comparison" data-tab-group="separation">
+          <div class="code-header">
+            <div class="tab-list" role="tablist" aria-label="代码对照">
+              <button class="tab active" id="t-05-spl" type="button" role="tab" aria-selected="true" aria-controls="p-05-spl" data-tab-target="p-05-spl">F103 SPL</button>
+              <button class="tab" id="t-05-hal" type="button" role="tab" aria-selected="false" aria-controls="p-05-hal" data-tab-target="p-05-hal" tabindex="-1">F407 HAL</button>
+            </div>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+          <div class="tab-panel active" id="p-05-spl" role="tabpanel" aria-labelledby="t-05-spl">
+<pre><code>/* 积分分离：误差小才积分，误差大就清零 */
+if (fabs(Error0) &lt; 50)          /* 阈值 50，按目标幅值来定 */
+{
+    ErrorInt += Error0;          /* 正常积分 */
+}
+else
+{
+    ErrorInt = 0;                /* 不但不积，还把旧账清零 */
+}
+
+Out = Kp * Error0 + Ki * ErrorInt + Kd * (Error0 - Error1);</code></pre>
+          </div>
+          <div class="tab-panel" id="p-05-hal" role="tabpanel" aria-labelledby="t-05-hal" hidden>
+<pre><code>#define INTEGRAL_ZONE  50.0f    /* 积分分离阈值 */
+
+if (fabsf(Error0) &lt; INTEGRAL_ZONE)
+{
+    ErrorInt += Error0;
+}
+else
+{
+    ErrorInt = 0;
+}
+
+Out = Kp * Error0 + Ki * ErrorInt + Kd * (Error0 - Error1);</code></pre>
+          </div>
+          <p class="code-caption">出处：<code>程序源码-有注释版/07-位置式PID定位置控制-积分分离/User/main.c</code>。</p>
+        </div>
+
+        <div class="callout warn">
+          <span class="callout-mark">!</span>
+          <div>
+            <strong>阈值定错的经典翻车：电机停在半路不动了</strong>
+            <p>假设只有 P 项时，电机稳态误差是 60。你把分离阈值设成 50——误差永远降不到 50 以下，积分就<b>永远不启动</b>，于是电机稳稳地停在"差 60"的位置。仿真里把分离阈值改成 20 或 35 就能看到这个现象。</p>
+            <p><b>正确做法：阈值必须大于"纯 P 单独能达到的稳态误差"</b>，通常取目标幅值的 10%~30%。</p>
+          </div>
+        </div>
+
+        <div class="sim-card" data-sim="integral-lab" data-variant="separation">
+          <div class="sim-head">
+            <div class="sim-title">积分分离：大误差时退化成 PD<small>默认选中「积分分离」 · 第 2 秒堵转 · 可切基准对比超调</small></div>
+            <span class="sim-live"><i></i>运行中</span>
+          </div>
+          <div class="sim-body">
+            <div class="sim-stage">
+              <div class="sim-canvas-wrap">
+                <canvas class="sim-canvas" data-role="response" aria-label="积分分离下的响应曲线"></canvas>
+                <canvas class="sim-canvas terms" data-role="terms" aria-label="P I D 三项分解"></canvas>
+              </div>
+              <div class="sim-legend" data-role="legend"></div>
+            </div>
+            <div class="sim-controls" data-role="controls"></div>
+          </div>
+          <div class="sim-foot">
+            <span><strong>看这里</strong>：堵转期间积分项几乎是 0，所以解除后没有冲高。</span>
+            <span class="sim-hint">阈值 50（目标 100 的一半）</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="content-section section-anchor" id="variable">
+        <div class="section-heading">
+          <div class="chapter-number">06</div>
+          <div>
+            <p class="eyebrow">ANTI-WINDUP · 3</p>
+            <h2>变速积分：不用开关，让积分"随距离减速"</h2>
+            <p>积分分离是个硬开关：误差 51 时不积，49 时突然全速积。实际系统在阈值附近来回穿越，输出就会有台阶感。工程 08 的做法更平滑：给积分乘一个系数 C，误差越大 C 越小，积分越慢；误差趋近 0 时 C 趋近 1，积分恢复全速。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>能写出 C 的公式，并说清它和积分分离的本质区别（连续 vs 开关）。</p>
+          </div>
+        </div>
+
+        <div class="formula-panel">
+          <div class="formula-main">
+            C = 1 / (<em>0.2</em>·|e| + 1)<br>
+            Σe += C · e
+          </div>
+          <div class="formula-side">
+            <b>C 永远在 0~1 之间。</b>误差 e=0 时 C=1（积分全速）；e=50 时 C≈0.09（几乎不积）；e=200 时 C≈0.024。<code>0.2</code> 这个系数决定"减速的陡峭程度"，越大减速越快。
+          </div>
+        </div>
+
+        <div class="code-comparison" data-tab-group="variable">
+          <div class="code-header">
+            <div class="tab-list" role="tablist" aria-label="代码对照">
+              <button class="tab active" id="t-06-spl" type="button" role="tab" aria-selected="true" aria-controls="p-06-spl" data-tab-target="p-06-spl">F103 SPL</button>
+              <button class="tab" id="t-06-hal" type="button" role="tab" aria-selected="false" aria-controls="p-06-hal" data-tab-target="p-06-hal" tabindex="-1">F407 HAL</button>
+            </div>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+          <div class="tab-panel active" id="p-06-spl" role="tabpanel" aria-labelledby="t-06-spl">
+<pre><code>/* 变速积分：C 与误差绝对值成反比，误差越大积分越慢 */
+float C = 1 / (0.2 * fabs(Error0) + 1);
+
+ErrorInt += C * Error0;              /* 注意：累加的是 C*e，不是 e */
+
+/* 变速积分本身不能防饱和，需要的话再加积分限幅 */
+/* if (ErrorInt &gt; 500) {ErrorInt = 500;} */
+
+Out = Kp * Error0 + Ki * ErrorInt + Kd * (Error0 - Error1);</code></pre>
+          </div>
+          <div class="tab-panel" id="p-06-hal" role="tabpanel" aria-labelledby="t-06-hal" hidden>
+<pre><code>float c = 1.0f / (0.2f * fabsf(Error0) + 1.0f);
+
+ErrorInt += c * Error0;
+
+/* 建议和积分限幅一起用：变速积分只"减慢"，不"封顶" */
+if (ErrorInt &gt;  500.0f) ErrorInt =  500.0f;
+if (ErrorInt &lt; -500.0f) ErrorInt = -500.0f;
+
+Out = Kp * Error0 + Ki * ErrorInt + Kd * (Error0 - Error1);</code></pre>
+          </div>
+          <p class="code-caption">出处：<code>程序源码-有注释版/08-位置式PID定位置控制-变速积分/User/main.c</code>。源码注释里特意强调：变速积分不防饱和。</p>
+        </div>
+
+        <div class="comparison-table-wrap">
+          <table class="param-table">
+            <thead><tr><th>方案</th><th>机制</th><th>优点</th><th>代价 / 风险</th><th>工程</th></tr></thead>
+            <tbody>
+              <tr><td><b>积分限幅</b></td><td>给 Σe 设上下限</td><td>实现最简单，能治"憋爆"</td><td>限幅值定太小会导致永远到不了目标</td><td>06</td></tr>
+              <tr><td><b>积分分离</b></td><td>大误差时关掉积分</td><td>起步不超调，效果最直接</td><td>阈值是硬开关，可能停在阈值边界</td><td>07</td></tr>
+              <tr><td><b>变速积分</b></td><td>按 |e| 连续缩放积分速度</td><td>无跳变，过渡自然</td><td>收敛变慢，单独用不防饱和</td><td>08</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="sim-card" data-sim="integral-lab" data-variant="variable">
+          <div class="sim-head">
+            <div class="sim-title">变速积分：误差大时自动"踩刹车"<small>默认选中「变速积分」 · 对比基准 / 限幅 / 分离</small></div>
+            <span class="sim-live"><i></i>运行中</span>
+          </div>
+          <div class="sim-body">
+            <div class="sim-stage">
+              <div class="sim-canvas-wrap">
+                <canvas class="sim-canvas" data-role="response" aria-label="变速积分响应曲线"></canvas>
+                <canvas class="sim-canvas terms" data-role="terms" aria-label="P I D 三项分解"></canvas>
+              </div>
+              <div class="sim-legend" data-role="legend"></div>
+            </div>
+            <div class="sim-controls" data-role="controls"></div>
+          </div>
+          <div class="sim-foot">
+            <span><strong>取舍</strong>：变速积分没有明显超调，但到达目标比基准慢——这就是"平滑"的价格。</span>
+            <span class="sim-hint">C 系数 0.05</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="content-section section-anchor" id="dfirst">
+        <div class="section-heading">
+          <div class="chapter-number">07</div>
+          <div>
+            <p class="eyebrow">DERIVATIVE · 1</p>
+            <h2>微分先行：目标跳变时，别让 D 项替你踩刹车</h2>
+            <p>微分项算的是"误差变化多快"。可误差突然变化，不一定是系统出问题，很可能只是<b>你把目标值改了</b>。目标从 300 跳到 360，误差瞬间多 60，D 项立刻打出一个巨大尖峰，输出被它一把拽住——系统本身没问题，是 D 项反应过度了。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>能画出普通 D 与微分先行在目标阶跃瞬间的差别，并记住微分先行公式里的那个负号。</p>
+          </div>
+        </div>
+
+        <div class="formula-panel">
+          <div class="formula-main">
+            普通：D = Kd·(e − e₁)<br>
+            <em>先行：D = −Kd·(Actual − Actual₁)</em>
+          </div>
+          <div class="formula-side">
+            <b>为什么能去掉尖峰：</b>目标阶跃时 <code>Actual</code> 是连续的（电机不会瞬间位移），所以 <code>Actual − Actual₁</code> 很小；而 <code>e = 目标 − 实际</code> 里目标跳了，<code>e − e₁</code> 就会很大。<b>为什么有负号：</b>实际值上升意味着误差在下降，两者趋势相反，所以要取负。
+          </div>
+        </div>
+
+        <div class="code-comparison" data-tab-group="dfirst">
+          <div class="code-header">
+            <div class="tab-list" role="tablist" aria-label="代码对照">
+              <button class="tab active" id="t-07-spl" type="button" role="tab" aria-selected="true" aria-controls="p-07-spl" data-tab-target="p-07-spl">F103 SPL</button>
+              <button class="tab" id="t-07-hal" type="button" role="tab" aria-selected="false" aria-controls="p-07-hal" data-tab-target="p-07-hal" tabindex="-1">F407 HAL</button>
+            </div>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+          <div class="tab-panel active" id="p-07-spl" role="tabpanel" aria-labelledby="t-07-spl">
+<pre><code>Actual1 = Actual;                   /* ① 先记住上一次的实际值 */
+Actual += Encoder_Get();            /* ② 再更新本次位置 */
+
+Error1 = Error0;
+Error0 = Target - Actual;
+
+if (Ki != 0) { ErrorInt += Error0; }
+else         { ErrorInt = 0; }
+
+/* ③ 微分项两种算法，二选一 */
+/* DifOut = Kd * (Error0 - Error1);     普通 PID 的微分项 */
+DifOut = - Kd * (Actual - Actual1);     /* 微分先行：对实际值微分 */
+
+Out = Kp * Error0 + Ki * ErrorInt + DifOut;</code></pre>
+          </div>
+          <div class="tab-panel" id="p-07-hal" role="tabpanel" aria-labelledby="t-07-hal" hidden>
+<pre><code>float actual1 = 0;      /* 上一拍的实际值 */
+
+/* 控制节拍内 */
+float actual = (float)Encoder_Get();      /* 这里用绝对位置更直观 */
+
+Error1 = Error0;
+Error0 = Target - actual;
+
+if (Ki != 0) ErrorInt += Error0;
+else         ErrorInt = 0;
+
+float difOut = -Kd * (actual - actual1);  /* 微分先行 */
+actual1 = actual;
+
+Out = Kp * Error0 + Ki * ErrorInt + difOut;</code></pre>
+          </div>
+          <p class="code-caption">出处：<code>程序源码-有注释版/09-位置式PID定位置控制-微分先行/User/main.c</code>，源码里把两种写法都保留成注释供对照。</p>
+        </div>
+
+        <div class="sim-card" data-sim="derivative-lab" data-variant="dFirst">
+          <div class="sim-head">
+            <div class="sim-title">微分先行：第 3 秒目标小幅阶跃，看 D 项的反应<small>默认「微分先行」 · 切「基准 PID」对比下方紫色 D 项</small></div>
+            <span class="sim-live"><i></i>运行中</span>
+          </div>
+          <div class="sim-body">
+            <div class="sim-stage">
+              <div class="sim-canvas-wrap">
+                <canvas class="sim-canvas" data-role="response" aria-label="微分先行的位置响应"></canvas>
+                <canvas class="sim-canvas terms" data-role="terms" aria-label="P I D 三项分解"></canvas>
+              </div>
+              <div class="sim-legend" data-role="legend"></div>
+            </div>
+            <div class="sim-controls" data-role="controls"></div>
+          </div>
+          <div class="sim-foot">
+            <span><strong>看第二张图</strong>：基准 PID 的紫色 D 项在第 3 秒打出一个尖峰，微分先行几乎没有。</span>
+            <span class="sim-hint">切换「基准 PID」可直接对比</span>
+          </div>
+        </div>
+
+        <div class="callout tip">
+          <span class="callout-mark">2</span>
+          <div>
+            <strong>什么时候该用微分先行</strong>
+            <p>目标值会被<b>人</b>频繁修改（摇杆、按键、上位机设定点），或者目标本身是阶跃信号时，用它。如果目标是缓慢变化的轨迹，两种写法差别不大。<b>倒立摆和麦轮小车都会频繁改目标</b>，所以这两类系统基本都上微分先行。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="content-section section-anchor" id="incomplete">
+        <div class="section-heading">
+          <div class="chapter-number">08</div>
+          <div>
+            <p class="eyebrow">DERIVATIVE · 2</p>
+            <h2>不完全微分：给 D 项加一个低通滤波器</h2>
+            <p>微分项放大的不只是趋势，还有噪声。编码器抖动、ADC 噪声，在 <code>e − e₁</code> 里会被放大成剧烈的输出抖动。工程 10 在代码里故意加了一句 <code>Actual += rand() % 41 - 20</code> 来模拟噪声，就是为了让你看到"完全微分"有多吵。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>能写出不完全微分的迭代式，并说清系数 a 的作用与代价。</p>
+          </div>
+        </div>
+
+        <div class="formula-panel">
+          <div class="formula-main">
+            D = (1 − a)·Kd·(e − e₁) + <em>a</em>·D<sub>上一拍</sub><br>
+            <span style="font-size:.62em;color:#64757b">源码取 a = 0.9，D 用上一拍的值做状态</span>
+          </div>
+          <div class="formula-side">
+            <b>本质是一阶低通。</b>这一拍的 D 只保留 10% 的新变化，剩下 90% 沿用上一拍。突变被"抹平"了，噪声也被压下去了。<b>代价是相位滞后</b>：阻尼作用变得没那么及时，a 越大越平滑、也越迟钝。
+          </div>
+        </div>
+
+        <div class="code-comparison" data-tab-group="incomplete">
+          <div class="code-header">
+            <div class="tab-list" role="tablist" aria-label="代码对照">
+              <button class="tab active" id="t-08-spl" type="button" role="tab" aria-selected="true" aria-controls="p-08-spl" data-tab-target="p-08-spl">F103 SPL</button>
+              <button class="tab" id="t-08-hal" type="button" role="tab" aria-selected="false" aria-controls="p-08-hal" data-tab-target="p-08-hal" tabindex="-1">F407 HAL</button>
+            </div>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+          <div class="tab-panel active" id="p-08-spl" role="tabpanel" aria-labelledby="t-08-spl">
+<pre><code>/* 模拟给实际值加噪声：-20 ~ +20 的随机抖动 */
+Actual += rand() % 41 - 20;
+
+Error1 = Error0;
+Error0 = Target - Actual;
+
+if (Ki != 0) { ErrorInt += Error0; }
+else         { ErrorInt = 0; }
+
+/* 不完全微分：一阶低通，a 越大滤波越强 */
+float a = 0.9;
+DifOut = (1 - a) * Kd * (Error0 - Error1) + a * DifOut;
+
+Out = Kp * Error0 + Ki * ErrorInt + DifOut;</code></pre>
+          </div>
+          <div class="tab-panel" id="p-08-hal" role="tabpanel" aria-labelledby="t-08-hal" hidden>
+<pre><code>#define D_FILTER_A   0.9f
+#define D_FILTER_1MA 0.1f        /* 1 - a，预先算好省一次减法 */
+
+float difOut = 0;
+
+/* 控制节拍内 */
+Error1 = Error0;
+Error0 = Target - actual;
+
+if (Ki != 0) ErrorInt += Error0;
+else         ErrorInt = 0;
+
+difOut = D_FILTER_1MA * Kd * (Error0 - Error1) + D_FILTER_A * difOut;
+
+Out = Kp * Error0 + Ki * ErrorInt + difOut;</code></pre>
+          </div>
+          <p class="code-caption">出处：<code>程序源码-有注释版/10-位置式PID定位置控制-不完全微分/User/main.c</code>。</p>
+        </div>
+
+        <div class="sim-card" data-sim="derivative-lab" data-variant="incomplete">
+          <div class="sim-head">
+            <div class="sim-title">不完全微分：开噪声，看 D 项和输出抖不抖<small>默认「不完全微分」+ 噪声开启 · 切「基准 PID」对比</small></div>
+            <span class="sim-live"><i></i>运行中</span>
+          </div>
+          <div class="sim-body">
+            <div class="sim-stage">
+              <div class="sim-canvas-wrap">
+                <canvas class="sim-canvas" data-role="response" aria-label="不完全微分的响应"></canvas>
+                <canvas class="sim-canvas terms" data-role="terms" aria-label="P I D 三项分解"></canvas>
+              </div>
+              <div class="sim-legend" data-role="legend"></div>
+            </div>
+            <div class="sim-controls" data-role="controls"></div>
+          </div>
+          <div class="sim-foot">
+            <span><strong>操作</strong>：保持噪声开启，切「基准 PID」，观察紫色 D 项的毛刺；再切回来。</span>
+            <span class="sim-hint">a = 0.9</span>
+          </div>
+        </div>
+
+        <div class="comparison-table-wrap">
+          <table class="param-table">
+            <thead><tr><th>a 取值</th><th>滤波强度</th><th>D 项表现</th><th>适合</th></tr></thead>
+            <tbody>
+              <tr><td>0</td><td>无（退化成完全微分）</td><td>最灵敏，噪声全进</td><td>信号本身很干净</td></tr>
+              <tr><td>0.5</td><td>中等</td><td>明显平滑，相位滞后可接受</td><td>一般场合的默认起点</td></tr>
+              <tr><td>0.9</td><td>强（源码取值）</td><td>很平滑，阻尼变迟钝</td><td>编码器噪声大、控制周期短</td></tr>
+              <tr><td>0.98</td><td>极强</td><td>D 几乎不起作用</td><td>不建议，等于把 D 关掉</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="content-section section-anchor" id="deadzone">
+        <div class="section-heading">
+          <div class="chapter-number">09</div>
+          <div>
+            <p class="eyebrow">REAL-WORLD FRICTION</p>
+            <h2>输入死区 + 输出偏移：对付电机的"不听话区"</h2>
+            <p>前面所有的算法都假设"给多少 PWM 就出多少力"。真实的直流电机不是这样：<b>PWM 小于某个值（比如 6%）根本转不动</b>，这叫启动死区；而到了目标附近，一点点误差又会让它在正反之间反复微调，机身嗡嗡抖。工程 11 用两个小补丁分别对付这两件事。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>能解释死区为什么能"让电机安静下来"，也能说清它带来的稳态误差；知道偏移量应该怎么估。</p>
+          </div>
+        </div>
+
+        <figure class="mini-chart">
+          <svg viewBox="0 0 660 230" role="img" aria-label="输入死区与输出偏移：误差在正负 5 以内时输出为 0，超出后 PID 输出加上固定偏移">
+            <line x1="60" y1="115" x2="620" y2="115" stroke="#c9d8d4" stroke-width="1"/>
+            <line x1="340" y1="18" x2="340" y2="205" stroke="#c9d8d4" stroke-width="1"/>
+            <rect x="265" y="18" width="150" height="187" fill="#e4f6f2" opacity=".55"/>
+            <line x1="265" y1="18" x2="265" y2="205" stroke="#8fd8cc" stroke-width="1" stroke-dasharray="4 4"/>
+            <line x1="415" y1="18" x2="415" y2="205" stroke="#8fd8cc" stroke-width="1" stroke-dasharray="4 4"/>
+            <polyline points="70,205 265,152 265,115 415,115 415,78 610,25" fill="none" stroke="#0d9f91" stroke-width="2.6"/>
+            <polyline points="70,205 610,25" fill="none" stroke="#3976d8" stroke-width="1.6" stroke-dasharray="5 4" opacity=".8"/>
+            <circle cx="265" cy="115" r="3.5" fill="#0d9f91"/>
+            <circle cx="415" cy="115" r="3.5" fill="#0d9f91"/>
+            <text x="340" y="222" text-anchor="middle" font-family="monospace" font-size="11" fill="#64757b">误差 e</text>
+            <text x="52" y="30" font-family="monospace" font-size="11" fill="#64757b">Out</text>
+            <text x="282" y="105" font-family="monospace" font-size="11" fill="#0a7d72">死区 |e| &lt; 5 → 0</text>
+            <text x="455" y="66" font-family="monospace" font-size="11" fill="#0a7d72">输出跳变为 ±6</text>
+            <text x="86" y="196" font-family="monospace" font-size="10.5" fill="#3976d8">理想比例线</text>
+          </svg>
+          <figcaption>蓝虚线是"理想 P 控制"：误差多小都有输出。青色折线是加了两条补丁之后的实际输出：中间一段直接为 0，两侧各抬高 6 个单位，让电机有足够的力迈过摩擦。</figcaption>
+        </figure>
+
+        <div class="code-comparison" data-tab-group="deadzone">
+          <div class="code-header">
+            <div class="tab-list" role="tablist" aria-label="代码对照">
+              <button class="tab active" id="t-09-spl" type="button" role="tab" aria-selected="true" aria-controls="p-09-spl" data-tab-target="p-09-spl">F103 SPL</button>
+              <button class="tab" id="t-09-hal" type="button" role="tab" aria-selected="false" aria-controls="p-09-hal" data-tab-target="p-09-hal" tabindex="-1">F407 HAL</button>
+            </div>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+          <div class="tab-panel active" id="p-09-spl" role="tabpanel" aria-labelledby="t-09-spl">
+<pre><code>Error1 = Error0;
+Error0 = Target - Actual;
+
+/* ① 输入死区：误差很小就干脆不调控，防止来回抖 */
+if (fabs(Error0) &lt; 5)
+{
+    Out = 0;
+}
+else
+{
+    if (Ki != 0) { ErrorInt += Error0; }
+    else         { ErrorInt = 0; }
+
+    Out = Kp * Error0 + Ki * ErrorInt + Kd * (Error0 - Error1);
+
+    /* ② 输出偏移：正输出加 6，负输出减 6，迈过启动死区 */
+    if (Out &gt; 0)       { Out += 6; }
+    else if (Out &lt; 0)  { Out -= 6; }
+    else               { Out  = 0; }
+}
+
+if (Out &gt;  100) {Out =  100;}
+if (Out &lt; -100) {Out = -100;}</code></pre>
+          </div>
+          <div class="tab-panel" id="p-09-hal" role="tabpanel" aria-labelledby="t-09-hal" hidden>
+<pre><code>#define DEAD_ZONE   5.0f
+#define OUT_OFFSET  6.0f
+
+Error1 = Error0;
+Error0 = Target - Actual;
+
+if (fabsf(Error0) &lt; DEAD_ZONE)
+{
+    Out = 0;
+}
+else
+{
+    if (Ki != 0) ErrorInt += Error0;
+    else         ErrorInt = 0;
+
+    Out = Kp * Error0 + Ki * ErrorInt + Kd * (Error0 - Error1);
+
+    if (Out &gt; 0)      Out += OUT_OFFSET;
+    else if (Out &lt; 0) Out -= OUT_OFFSET;
+    else              Out  = 0;
+}
+
+if (Out &gt;  100) Out =  100;
+if (Out &lt; -100) Out = -100;</code></pre>
+          </div>
+          <p class="code-caption">出处：<code>程序源码-有注释版/11-位置式PID定位置控制-输出偏移-输入死区/User/main.c</code>。</p>
+        </div>
+
+        <div class="sim-card" data-sim="deadzone-lab">
+          <div class="sim-head">
+            <div class="sim-title">死区与偏移：目标 160，带测量噪声<small>默认「基准 PID」+ 噪声 · 依次切「输入死区」「输出偏移」「死区+偏移」</small></div>
+            <span class="sim-live"><i></i>运行中</span>
+          </div>
+          <div class="sim-body">
+            <div class="sim-stage">
+              <div class="sim-canvas-wrap">
+                <canvas class="sim-canvas" data-role="response" aria-label="死区与偏移的位置响应"></canvas>
+                <canvas class="sim-canvas terms" data-role="terms" aria-label="P I D 三项分解"></canvas>
+              </div>
+              <div class="sim-legend" data-role="legend"></div>
+            </div>
+            <div class="sim-controls" data-role="controls"></div>
+          </div>
+          <div class="sim-foot">
+            <span><strong>看橙色输出线</strong>：<code>|e| &lt; 5</code> 时被强制拉到 0；偏移则让输出整体抬高 6。</span>
+            <span class="sim-hint">观察「静差」读数变化</span>
+          </div>
+        </div>
+
+        <div class="callout warn">
+          <span class="callout-mark">!</span>
+          <div>
+            <strong>这两个补丁都有代价</strong>
+            <p><b>输入死区</b>等于主动放弃最后 5 个计数以内的精度，静差会变大；如果控制目标是"必须严格对准"，就别加。<b>输出偏移</b>会让输出在 0 附近跳变（0 → ±6），如果系统本身很轻、摩擦很小，这个跳变会引起一次明显的顿挫。<b>先确认真的需要，再往上加。</b></p>
+          </div>
+        </div>
+      </section>
+      <section class="content-section section-anchor" id="cascade">
+        <div class="section-heading">
+          <div class="chapter-number">10</div>
+          <div>
+            <p class="eyebrow">CASCADE CONTROL</p>
+            <h2>双环串级：一个环的输出，就是另一个环的目标</h2>
+            <p>单环控制位置有个尴尬：直接拿"位置误差"去算 PWM，电机要么慢吞吞，要么冲过头。因为位置误差大，不代表该给大 PWM——该给的是<b>一个合适的速度</b>。于是工程 12 把控制拆成两层：外环负责"该跑多快"，内环负责"怎么跑出这个速度"。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>能画出串级框图，说清外环输出限幅的作用，并知道调参必须"先内后外"。</p>
+          </div>
+        </div>
+
+        <div class="hw-flow">
+          <div class="hardware-block"><small>外环 / 位置</small><strong>目标位置</strong><span>OuterTarget</span></div>
+          <div class="hardware-arrow"><span>误差</span>→</div>
+          <div class="hardware-block violet"><small>外环 PID</small><strong>位置环</strong><span>输出限幅 ±20</span></div>
+          <div class="hardware-arrow"><span>给出</span>→</div>
+          <div class="hardware-block blue"><small>内环 / 速度</small><strong>速度目标</strong><span>InnerTarget</span></div>
+          <div class="hardware-arrow"><span>误差</span>→</div>
+          <div class="hardware-block orange"><small>内环 PID</small><strong>速度环</strong><span>输出 ±100</span></div>
+          <div class="hardware-arrow"><span>驱动</span>→</div>
+          <div class="hardware-block teal"><small>执行</small><strong>电机 PWM</strong><span>外环靠它兑现</span></div>
+        </div>
+        <div class="feedback-band">
+          <span>编码器 → 速度（内环用）</span><i></i><strong>速度累加 → 位置（外环用）</strong>
+        </div>
+
+        <div class="callout important">
+          <span class="callout-mark">1</span>
+          <div>
+            <strong>外环为什么要限幅在 ±20</strong>
+            <p>外环的输出是"速度目标"。限幅 ±20 的意思是：<b>不管位置差多远，最多只让它以 20 的速度去追</b>。这一句限幅决定了整车的最高速度，也避免了"位置差 400 就要求速度 400"这种不可能的指令。工程 12 的注释写得很直白：外环限幅越大，电机转得越快，但不会超过电机满速。</p>
+          </div>
+        </div>
+
+        <div class="code-comparison" data-tab-group="cascade">
+          <div class="code-header">
+            <div class="tab-list" role="tablist" aria-label="代码对照">
+              <button class="tab active" id="t-10-spl" type="button" role="tab" aria-selected="true" aria-controls="p-10-spl" data-tab-target="p-10-spl">F103 SPL（工程 12）</button>
+              <button class="tab" id="t-10-hal" type="button" role="tab" aria-selected="false" aria-controls="p-10-hal" data-tab-target="p-10-hal" tabindex="-1">F407 HAL（结构对照）</button>
+            </div>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+          <div class="tab-panel active" id="p-10-spl" role="tabpanel" aria-labelledby="t-10-spl">
+<pre><code>/* 每 1 ms：先统一刷新三个量 */
+Speed     = Encoder_Get();       /* 本拍速度 */
+Location += Speed;               /* 位置 = 速度累加 */
+
+/* ===== 内环：速度环 ===== */
+if (++Count1 &gt;= 40)              /* 40 ms */
+{
+    Count1 = 0;
+    InnerActual = Speed;                       /* 内环实际值 = 速度 */
+
+    InnerError1 = InnerError0;
+    InnerError0 = InnerTarget - InnerActual;
+
+    if (InnerKi != 0) { InnerErrorInt += InnerError0; }
+    else              { InnerErrorInt = 0; }
+
+    InnerOut = InnerKp * InnerError0
+             + InnerKi * InnerErrorInt
+             + InnerKd * (InnerError0 - InnerError1);
+
+    if (InnerOut &gt;  100) {InnerOut =  100;}
+    if (InnerOut &lt; -100) {InnerOut = -100;}
+
+    Motor_SetPWM(InnerOut);                    /* 真正驱动电机 */
+}
+
+/* ===== 外环：位置环 ===== */
+if (++Count2 &gt;= 40)              /* 也是 40 ms */
+{
+    Count2 = 0;
+    OuterActual = Location;                    /* 外环实际值 = 位置 */
+
+    OuterError1 = OuterError0;
+    OuterError0 = OuterTarget - OuterActual;
+
+    if (OuterKi != 0) { OuterErrorInt += OuterError0; }
+    else              { OuterErrorInt = 0; }
+
+    OuterOut = OuterKp * OuterError0
+             + OuterKi * OuterErrorInt
+             + OuterKd * (OuterError0 - OuterError1);
+
+    if (OuterOut &gt;  20) {OuterOut =  20;}        /* 限的是"最大速度" */
+    if (OuterOut &lt; -20) {OuterOut = -20;}
+
+    InnerTarget = OuterOut;                    /* 关键一行：串起来 */
+}</code></pre>
+          </div>
+          <div class="tab-panel" id="p-10-hal" role="tabpanel" aria-labelledby="t-10-hal" hidden>
+<pre><code>/* HAL 版的写法没变，只是把两个环放进结构体管理（见下一章） */
+
+PID_t speedPID = { .Kp = 1.2f, .Ki = 0.08f, .Kd = 1.0f,
+                   .OutMax = 100, .OutMin = -100 };
+
+PID_t locationPID = { .Kp = 0.4f, .Ki = 0.0f, .Kd = 4.0f,
+                      .OutMax = 20,  .OutMin = -20 };   /* 外环限速度 */
+
+/* 40 ms 节拍内 */
+speedPID.Actual = (float)Encoder_Get();
+location += speedPID.Actual;
+
+/* 外环先算，给内环目标 */
+locationPID.Actual = location;
+PID_Update(&amp;locationPID);
+speedPID.Target = locationPID.Out;
+
+/* 内环再算，驱动电机 */
+PID_Update(&amp;speedPID);
+Motor_SetPWM((int8_t)speedPID.Out);</code></pre>
+          </div>
+          <p class="code-caption">出处：<code>程序源码-有注释版/12-双环PID定速定位置控制/User/main.c</code>。注意工程 12 里 <code>Count1</code> 和 <code>Count2</code> 的阈值都是 40。</p>
+        </div>
+
+        <div class="callout warn">
+          <span class="callout-mark">!</span>
+          <div>
+            <strong>工程 12 的内外环其实一样快</strong>
+            <p>代码里两个计数器都是 <code>&gt;= 40</code>，也就是内环和外环都跑 40 ms。它能工作，是因为串级的核心是<b>"外环输出作为内环目标"这个结构</b>，而不是快慢差。真正把节拍拆开的，是倒立摆：<b>角度环 5 ms、位置环 50 ms</b>。内环更快，能更早发现"速度没跟上"，稳定性更好。</p>
+          </div>
+        </div>
+
+        <h3 class="subheading">串级调参：必须从里往外</h3>
+        <ol class="step-list">
+          <li><strong>先把外环断开</strong><p>让 <code>InnerTarget</code> 直接由按键或电位器给定，内环当普通速度环调。</p></li>
+          <li><strong>内环调到"响应快、不振荡"</strong><p>先 P 后 I，Kd 一般用不上。内环要的是"给多少速度就能多快跟到"。</p></li>
+          <li><strong>再接上外环，只给 P</strong><p>先把 <code>OuterKp</code> 从小往大加，观察位置是否能稳稳停在目标附近。</p></li>
+          <li><strong>最后用外环 D 压超调</strong><p>倒立摆的位置环就是 <code>Ki = 0、Kd = 4</code>，靠 D 来阻尼，而不是靠 I。</p></li>
+        </ol>
+      </section>
+
+      <section class="content-section section-anchor" id="library">
+        <div class="section-heading">
+          <div class="chapter-number">11</div>
+          <div>
+            <p class="eyebrow">MAKE IT REUSABLE</p>
+            <h2>封装成库：从一堆散变量到一个 PID_t</h2>
+            <p>工程 12 里，内外环各有一套 <code>Error0 / Error1 / ErrorInt / Kp / Ki / Kd</code>，变量名靠前缀区分。再加第三个环就得再抄一遍。工程 13 做了一件很工程化的事：把"一个 PID 控制器需要的所有状态"收进结构体，再写一个函数负责更新——这就是你能在自己小车里复用的东西。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>能照着写出 <code>PID_t</code> 与 <code>PID_Update</code>，并能用数组同时管理多个电机。</p>
+          </div>
+        </div>
+
+        <div class="code-card">
+          <div class="code-card-head">
+            <span class="code-title"><span class="file-tag">PID.h</span>一个控制器需要的全部状态</span>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+<pre><code>typedef struct {
+    float Target;       /* 目标值 */
+    float Actual;       /* 实际值 */
+    float Out;          /* 输出值 */
+
+    float Kp, Ki, Kd;   /* 三个权重 */
+
+    float Error0;       /* 本次误差 */
+    float Error1;       /* 上次误差 */
+    float ErrorInt;     /* 误差积分 */
+
+    float OutMax;       /* 输出限幅上限 */
+    float OutMin;       /* 输出限幅下限 */
+} PID_t;
+
+void PID_Update(PID_t *p);</code></pre>
+          <span class="source-ref">出处：程序源码-有注释版/13-双环PID定速定位置控制-代码封装/User/PID.h</span>
+        </div>
+
+        <div class="code-card">
+          <div class="code-card-head">
+            <span class="code-title"><span class="file-tag">PID.c</span>位置式 PID 的通用实现</span>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+<pre><code>void PID_Update(PID_t *p)
+{
+    /* ① 误差：先存旧值，再算新值 */
+    p-&gt;Error1 = p-&gt;Error0;
+    p-&gt;Error0 = p-&gt;Target - p-&gt;Actual;
+
+    /* ② 积分：Ki 为 0 时清零，方便调试 */
+    if (p-&gt;Ki != 0) { p-&gt;ErrorInt += p-&gt;Error0; }
+    else            { p-&gt;ErrorInt  = 0; }
+
+    /* ③ 位置式公式 */
+    p-&gt;Out = p-&gt;Kp * p-&gt;Error0
+           + p-&gt;Ki * p-&gt;ErrorInt
+           + p-&gt;Kd * (p-&gt;Error0 - p-&gt;Error1);
+
+    /* ④ 限幅由结构体自己带着走 */
+    if (p-&gt;Out &gt; p-&gt;OutMax) { p-&gt;Out = p-&gt;OutMax; }
+    if (p-&gt;Out &lt; p-&gt;OutMin) { p-&gt;Out = p-&gt;OutMin; }
+}</code></pre>
+          <span class="source-ref">出处：程序源码-有注释版/13-双环PID定速定位置控制-代码封装/User/PID.c</span>
+        </div>
+
+        <div class="compare-grid">
+          <div class="compare-col">
+            <header><h4>封装前（工程 12）</h4><span class="tag">散变量</span></header>
+            <ul>
+              <li><code>InnerError0</code>、<code>OuterError0</code> 各一份</li>
+              <li>加第三个环 = 再抄 8 个变量 + 一段公式</li>
+              <li>限幅要手写在每个环里</li>
+              <li>想改成增量式，得改好几处</li>
+            </ul>
+          </div>
+          <div class="compare-col">
+            <header><h4>封装后（工程 13）</h4><span class="tag">结构体</span></header>
+            <ul>
+              <li>一个 <code>PID_t</code> 就是一个环</li>
+              <li>多一个环 = 多定义一个变量</li>
+              <li>限幅跟着实例走，不会漏</li>
+              <li>换算法只改 <code>PID_Update</code> 一处</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="code-card">
+          <div class="code-card-head">
+            <span class="code-title"><span class="file-tag">用法</span>四个轮子 = 一个数组</span>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+<pre><code>/* 两个环：初始化时把该给的都给上 */
+PID_t AnglePID = {
+    .Target = CENTER_ANGLE,
+    .Kp = 0.3f, .Ki = 0.01f, .Kd = 0.4f,
+    .OutMax = 100, .OutMin = -100
+};
+
+/* 接上传感器，调用一次就完成"算 + 限幅" */
+AnglePID.Actual = Angle;
+PID_Update(&amp;AnglePID);
+Motor_SetPWM((int8_t)AnglePID.Out);
+
+/* 四个电机？就这么写 —— 这也是麦轮小车的起点 */
+PID_t wheel[4] = {
+    { .OutMax = 100, .OutMin = -100 },
+    { .OutMax = 100, .OutMin = -100 },
+    { .OutMax = 100, .OutMin = -100 },
+    { .OutMax = 100, .OutMin = -100 }
+};
+
+for (int i = 0; i &lt; 4; i++) {
+    wheel[i].Target = targetSpeed[i];
+    wheel[i].Actual = Encoder_Get(i);
+    PID_Update(&amp;wheel[i]);
+    Motor_SetPWM(i, wheel[i].Out);
+}</code></pre>
+          <span class="source-ref">用法出处：15-倒立摆 / 16-倒立摆-自动启摆；数组写法为迁移到麦轮小车时的推荐结构</span>
+        </div>
+
+        <div class="callout tip">
+          <span class="callout-mark">2</span>
+          <div>
+            <strong>封装带来的真正好处：换算法只改一个地方</strong>
+            <p>如果你把前面学的积分限幅、微分先行都做进 <code>PID_Update</code>，那么四个轮子会同时获得这些能力。反过来，如果你像工程 12 那样散着写，四个轮子就要改四遍——这也是为什么"先封装，再做多电机"是标准顺序。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="content-section section-anchor" id="pendulum">
+        <div class="section-heading">
+          <div class="chapter-number">12</div>
+          <div>
+            <p class="eyebrow">FINAL BOSS / 15 &amp; 16</p>
+            <h2>倒立摆：把前面所有东西同时用上</h2>
+            <p>倒立摆难的不是公式，而是<b>两个互相打架的目标</b>：摆杆要立住（角度），底座还不能跑走（位置）。只调角度，底座会一路漂走；只调位置，摆杆立刻倒。工程 15 用串级解决它，工程 16 更进一步：先让摆杆自己荡起来，再在最高点接住。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>能画出倒立摆的两个环、说清 5 ms / 50 ms 的分工，并解释"<code>AnglePID.Target = CENTER_ANGLE - LocationPID.Out</code>"这一行为什么要减。</p>
+          </div>
+        </div>
+
+        <h3 class="subheading">三个量，两个环</h3>
+        <div class="comparison-table-wrap">
+          <table class="param-table">
+            <thead><tr><th>量</th><th>怎么来</th><th>给谁用</th><th>范围 / 常量</th></tr></thead>
+            <tbody>
+              <tr><td><b>Angle</b> 角度</td><td>角度传感器，ADC1 通道 8（PB0）</td><td>内环（角度环）实际值</td><td>0~4095，中心 <code>2010</code></td></tr>
+              <tr><td><b>Speed</b> 速度</td><td>编码器增量，每 1 ms 读一次</td><td>内环参考 / 累加成位置</td><td>约 ±408 / 圈</td></tr>
+              <tr><td><b>Location</b> 位置</td><td><code>Location += Speed</code></td><td>外环（位置环）实际值</td><td>按键每次 ±408（一圈）</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="timing-strip">
+          <div class="timing-row">
+            <div class="timing-label">角度环<small>内环 · 5 ms</small></div>
+            <div class="timing-track">
+              <div class="timing-cell fast" style="flex:1">读角度 → PID_Update(&amp;AnglePID) → Motor_SetPWM</div>
+            </div>
+          </div>
+          <div class="timing-row">
+            <div class="timing-label">位置环<small>外环 · 50 ms</small></div>
+            <div class="timing-track">
+              <div class="timing-cell slow" style="flex:1">读位置 → PID_Update(&amp;LocationPID) → AnglePID.Target</div>
+            </div>
+          </div>
+          <div class="timing-row">
+            <div class="timing-label">1 ms 基准<small>两个环共用</small></div>
+            <div class="timing-track">
+              <div class="timing-cell" style="flex:1">Key_Tick() · 读 Angle / Speed / Location</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout important">
+          <span class="callout-mark">1</span>
+          <div>
+            <strong>为什么是减，不是加</strong>
+            <p>外环想让底座往某个方向走，就必须先让摆杆<b>朝反方向倾斜</b>——就像你端着一根立在手上的杆子，想往前走，得先把杆子往前压一点。所以外环输出不是直接叠加到角度目标上，而是<b>从中心角度里减掉</b>：<code>AnglePID.Target = CENTER_ANGLE - LocationPID.Out</code>。</p>
+          </div>
+        </div>
+
+        <div class="code-card">
+          <div class="code-card-head">
+            <span class="code-title"><span class="file-tag">SPL</span>15-倒立摆 · 中断里的全部逻辑</span>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+<pre><code>#define CENTER_ANGLE   2010     /* 中心角度，需按实物标定（约 1900~2200） */
+#define CENTER_RANGE   500      /* 允许的中心区间半宽 */
+
+PID_t AnglePID    = { .Target = CENTER_ANGLE, .Kp = 0.3f, .Ki = 0.01f, .Kd = 0.4f,
+                      .OutMax = 100, .OutMin = -100 };
+PID_t LocationPID = { .Target = 0,            .Kp = 0.4f, .Ki = 0,     .Kd = 4,
+                      .OutMax = 100, .OutMin = -100 };
+
+void TIM1_UP_IRQHandler(void)
+{
+    static uint16_t Count1, Count2;
+
+    if (TIM_GetITStatus(TIM1, TIM_IT_Update) == SET)
+    {
+        Key_Tick();
+
+        Angle     = AD_GetValue();      /* ① 三个量每 1 ms 统一刷新 */
+        Speed     = Encoder_Get();
+        Location += Speed;
+
+        /* ② 保护：摆杆超出中心区间就自动停机 */
+        if (!(Angle &gt; CENTER_ANGLE - CENTER_RANGE
+           &amp;&amp; Angle &lt; CENTER_ANGLE + CENTER_RANGE))
+        {
+            RunState = 0;
+        }
+
+        if (RunState)
+        {
+            if (++Count1 &gt;= 5)          /* ③ 角度环：5 ms */
+            {
+                Count1 = 0;
+                AnglePID.Actual = Angle;
+                PID_Update(&amp;AnglePID);
+                Motor_SetPWM((int8_t)AnglePID.Out);
+            }
+
+            if (++Count2 &gt;= 50)         /* ④ 位置环：50 ms */
+            {
+                Count2 = 0;
+                LocationPID.Actual = Location;
+                PID_Update(&amp;LocationPID);
+
+                /* ⑤ 外环输出改写内环目标 —— 串起来的那一行 */
+                AnglePID.Target = CENTER_ANGLE - LocationPID.Out;
+            }
+        }
+        else
+        {
+            Motor_SetPWM(0);            /* 停机时务必把输出清零 */
+        }
+
+        TIM_ClearITPendingBit(TIM1, TIM_IT_Update);
+    }
+}</code></pre>
+          <span class="source-ref">出处：程序源码-有注释版/15-倒立摆/User/main.c（省略了显示与按键部分）</span>
+        </div>
+
+        <div class="callout tip">
+          <span class="callout-mark">2</span>
+          <div>
+            <strong>参数为什么长这样</strong>
+            <p>角度环 <code>Kp 0.3 / Ki 0.01 / Kd 0.4</code>：Kd 相对 Kp 偏大，因为倒立摆本质是个倒立的不稳定系统，需要<b>阻尼</b>而不是"更猛的比例"。位置环 <code>Kp 0.4 / Ki 0 / Kd 4</code>：位置环故意不用 I——它的输出是角度偏移，用 I 会慢慢把角度目标推到偏离中心，反而让摆杆更容易倒；用 D 来抑制"底座冲过头"。</p>
+          </div>
+        </div>
+
+        <h3 class="subheading">工程 16：自动启摆的状态机</h3>
+        <p>倒立摆上电时摆杆是垂下来的，角度在传感器盲区附近。工程 16 先不开闭环，而是<b>用固定 PWM 一下一下地"荡"</b>，等它荡到接近竖直时再切进 PID。</p>
+        <div class="comparison-table-wrap">
+          <table class="param-table">
+            <thead><tr><th>RunState</th><th>做什么</th><th>怎么退出</th></tr></thead>
+            <tbody>
+              <tr><td><code>0</code></td><td>停止，PWM 给 0</td><td>按键 K1 → 进入 21</td></tr>
+              <tr><td><code>1</code></td><td>每 40 ms 采 3 次角度，判断摆杆是否荡到左/右最高点，或已进入中心区间</td><td>到最高点 → 21/31；进中心 → 4</td></tr>
+              <tr><td><code>21 → 22</code></td><td>给 <code>+START_PWM</code> 推一下，延时 <code>START_TIME</code> 后停</td><td>→ 回到 1 继续判断</td></tr>
+              <tr><td><code>31 → 32</code></td><td>给 <code>-START_PWM</code> 反推一下</td><td>→ 回到 1</td></tr>
+              <tr><td><code>4</code></td><td>正式跑 5 ms / 50 ms 串级 PID</td><td>角度超出中心区间 → 0</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout warn">
+          <span class="callout-mark">!</span>
+          <div>
+            <strong>切进闭环前必须清干净历史</strong>
+            <p>工程 16 在进入状态 4 之前做了三件事：<code>Location = 0</code>、<code>AnglePID.ErrorInt = 0</code>、<code>LocationPID.ErrorInt = 0</code>。<b>启摆阶段积累的积分和位置全是垃圾</b>，不清零的话，接住的瞬间控制器会带着一屁股旧账输出，直接拍下去。</p>
+          </div>
+        </div>
+
+        <h3 class="subheading">倒立摆这一章，到底复习了多少东西</h3>
+        <div class="key-grid">
+          <div class="key-card"><small>02</small><strong>位置式 PID</strong><p><code>PID_Update</code> 本身就是位置式公式，只是被封装了。</p></div>
+          <div class="key-card"><small>07 / 08</small><strong>微分先行 / 不完全微分</strong><p>角度环的 Kd 偏大，如果角度信号抖，就该上不完全微分。</p></div>
+          <div class="key-card"><small>10</small><strong>串级</strong><p>外环输出 = 内环目标，内环 5 ms、外环 50 ms。</p></div>
+          <div class="key-card"><small>11</small><strong>结构体封装</strong><p>两个 <code>PID_t</code> 变量就是两个环，代码短了一半。</p></div>
+          <div class="key-card"><small>06 / 07</small><strong>抗饱和</strong><p>角度超出区间要停机，避免积分继续憋。</p></div>
+          <div class="key-card"><small>09</small><strong>死区</strong><p>角度传感器在最低点附近有盲区，这也是为什么要"推一下"离开盲区。</p></div>
+        </div>
+      </section>
+
+      <section class="content-section section-anchor" id="mecanum">
+        <div class="section-heading">
+          <div class="chapter-number">13</div>
+          <div>
+            <p class="eyebrow">NEXT: 4-WHEEL MECANUM</p>
+            <h2>从倒立摆到麦轮小车：结构是同一套</h2>
+            <p>你已经把最难的部分看完了。麦轮小车看起来是另一个项目，其实控制结构和倒立摆一模一样：<b>外环决定"整体怎么走"，内环负责"每个轮子怎么转"</b>。区别只是从一个电机变成四个，从"角度 + 位置"变成"x、y、航向"。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>能把倒立摆的两个环映射到麦轮小车的五个环上，并写出底盘运动学那一行代码。</p>
+          </div>
+        </div>
+
+        <div class="comparison-table-wrap">
+          <table class="param-table">
+            <thead><tr><th>倒立摆</th><th>麦轮小车</th><th>共同点</th></tr></thead>
+            <tbody>
+              <tr><td>角度环（内环，5 ms）</td><td>4 个轮速环（每个 5~10 ms）</td><td>都快、都直接驱动电机、都用增量式更省心</td></tr>
+              <tr><td>位置环（外环，50 ms）</td><td>航向环 / 位置环（20~50 ms）</td><td>都慢、都输出"速度指令"、都必须限幅</td></tr>
+              <tr><td><code>AnglePID.Target = CENTER - LocationPID.Out</code></td><td><code>wheel[i].Target = 运动学(vx, vy, ω)</code></td><td>外环输出经过一次换算，才成为内环目标</td></tr>
+              <tr><td>角度超区间停机</td><td>倾覆 / 打滑 / 堵转保护</td><td>都要有"异常就输出 0"的兜底</td></tr>
+              <tr><td>编码器 408 / 圈</td><td>编码器线数 × 减速比 × 4</td><td>都要先标定"一格是多少毫米"</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="subheading">底盘运动学：三个指令 → 四个轮速</h3>
+        <div class="formula-panel">
+          <div class="formula-main" style="font-size:clamp(14px,1.45vw,18px);line-height:2">
+            v<sub>FL</sub> = v<sub>x</sub> − v<sub>y</sub> − ω·(a+b)<br>
+            v<sub>FR</sub> = v<sub>x</sub> + v<sub>y</sub> + ω·(a+b)<br>
+            v<sub>RL</sub> = v<sub>x</sub> + v<sub>y</sub> − ω·(a+b)<br>
+            v<sub>RR</sub> = v<sub>x</sub> − v<sub>y</sub> + ω·(a+b)
+          </div>
+          <div class="formula-side">
+            <b>a</b> = 轴距的一半，<b>b</b> = 轮距的一半，<b>ω</b> = 自转角速度。四个式子就是把"整体平移 + 原地转"分解到四个轮子上。<b>符号必须按你的实车标定</b>：轮子怎么编号、正转是哪个方向，各家电机的接线都不一样，照抄公式后一定要单轮点动验证。
+          </div>
+        </div>
+
+        <div class="code-card">
+          <div class="code-card-head">
+            <span class="code-title"><span class="file-tag">骨架</span>四轮麦轮：串级 + 数组 + 限幅</span>
+            <button class="copy-button" type="button">复制代码</button>
+          </div>
+<pre><code>PID_t wheel[4];                     /* FL, FR, RL, RR */
+PID_t yawPID;                       /* 航向环（外环） */
+
+void Chassis_Update(float vx, float vy, float wz)
+{
+    /* ① 外环：航向误差 → 自转补偿（输出限幅 = 最大自转速度） */
+    yawPID.Actual = IMU_GetYaw();
+    PID_Update(&amp;yawPID);
+    wz += yawPID.Out;
+
+    /* ② 运动学：三个指令 → 四个轮速目标 */
+    float a = WHEEL_BASE / 2.0f, b = TRACK_WIDTH / 2.0f;
+    float v[4] = {
+        vx - vy - wz * (a + b),     /* FL */
+        vx + vy + wz * (a + b),     /* FR */
+        vx + vy - wz * (a + b),     /* RL */
+        vx - vy + wz * (a + b)      /* RR */
+    };
+
+    /* ③ 内环：每个轮子一个速度环（增量式，天然抗饱和） */
+    for (int i = 0; i &lt; 4; i++)
+    {
+        wheel[i].Target = v[i];
+        wheel[i].Actual = Encoder_GetSpeed(i);
+        Incremental_Update(&amp;wheel[i]);
+        Motor_SetPWM(i, (int8_t)wheel[i].Out);
+    }
+}</code></pre>
+          <span class="source-ref">骨架参考：工程 13 的 PID_t 封装 + 工程 12 的串级结构，映射到四轮底盘</span>
+        </div>
+
+        <h3 class="subheading">建议的上车顺序（每一步都能单独验证）</h3>
+        <div class="route">
+          <div class="route-step">
+            <div class="route-num">1</div>
+            <div class="route-body"><strong>单个轮子速度环</strong><p>只调一个轮子，用增量式，目标用串口给。能稳住 100 / 200 / 300 三档就算过。</p></div>
+          </div>
+          <div class="route-step">
+            <div class="route-num">2</div>
+            <div class="route-body"><strong>四个轮子同速</strong><p>四个 <code>PID_t</code> 给同一个目标，看四个轮子是否真的一样快（编码器读数差要小）。这一步暴露机械差异。</p></div>
+          </div>
+          <div class="route-step">
+            <div class="route-num">3</div>
+            <div class="route-body"><strong>直线走 2 米</strong><p>只用 vx，看能不能走直。走偏说明左右轮标定不一致，先用系数校正，别急着加航向环。</p></div>
+          </div>
+          <div class="route-step">
+            <div class="route-num">4</div>
+            <div class="route-body"><strong>加航向环</strong><p>接上陀螺仪，串级起来。先只给 P，能让车头回正即可。</p></div>
+          </div>
+          <div class="route-step">
+            <div class="route-num">5</div>
+            <div class="route-body"><strong>全向平移 + 自转</strong><p>同时给 vx、vy、ω。这一步才是麦轮的价值，也是最容易翻车的地方（轮子打滑、电流不够）。</p></div>
+          </div>
+        </div>
+
+        <div class="callout warn">
+          <span class="callout-mark">!</span>
+          <div>
+            <strong>上车前必须做的四件标定</strong>
+            <p><b>① 轮径与编码器</b>：推着车走 1 米，数编码器总计数，算出"一格 = 多少毫米"。<b>② 方向</b>：单独给每个轮子正转，确认它真的往前推车。<b>③ 死区补偿</b>：找到每个轮子能转起来的最小 PWM，这就是第 09 章的输出偏移。<b>④ 电池电压</b>：满电和半电时同一 PWM 的速度不同，讲究的话按电压补偿。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="content-section section-anchor" id="tuning">
+        <div class="section-heading">
+          <div class="chapter-number">14</div>
+          <div>
+            <p class="eyebrow">TUNE IT, DON'T GUESS IT</p>
+            <h2>调参手册：看到什么现象，就动哪个旋钮</h2>
+            <p>调参不是玄学，是"看曲线 → 定位是哪一项的问题 → 只改一个参数 → 再测"。这一节把前面所有章节的现象收成一张表，配一份上板前的自检清单。</p>
+          </div>
+        </div>
+
+        <div class="section-goal">
+          <span class="goal-mark">◎</span>
+          <div>
+            <strong>本节目标</strong>
+            <p>拿到一台新电机，能在 30 分钟内把速度环调到"能用的程度"，并知道什么时候该怀疑机械而不是参数。</p>
+          </div>
+        </div>
+
+        <div class="comparison-table-wrap">
+          <table class="param-table">
+            <thead><tr><th>现象</th><th>大概率原因</th><th>先动哪个</th><th>相关章节</th></tr></thead>
+            <tbody>
+              <tr><td>电机不转 / 只嗡嗡响</td><td>PWM 低于启动死区，或方向脚接反</td><td>加输出偏移；先查接线</td><td>01 / 09</td></tr>
+              <tr><td>转速总是差一点</td><td>只有 P，没有积分</td><td>加 <code>Ki</code>（从小往大）</td><td>02</td></tr>
+              <tr><td>在目标附近来回抖</td><td>Kp 太大，或测量噪声被放大</td><td>加死区；Kd 换不完全微分</td><td>08 / 09</td></tr>
+              <tr><td>冲过头再荡回来</td><td>积分憋太多，或外环限幅太大</td><td>降 <code>Ki</code>；加积分限幅 / 分离</td><td>04 / 05</td></tr>
+              <tr><td>改目标瞬间猛地一顿</td><td>D 项对目标阶跃过度反应</td><td>改微分先行</td><td>07</td></tr>
+              <tr><td>堵转后解除，猛冲</td><td>积分饱和</td><td>积分限幅或积分分离</td><td>04 / 05</td></tr>
+              <tr><td>反应很慢、软绵绵</td><td>Kp 太小，或控制周期太长</td><td>先加 Kp；确认节拍</td><td>01</td></tr>
+              <tr><td>高频啸叫 / 抖动</td><td>控制周期太短 + Kd 太大</td><td>降 Kd；Kd 加滤波</td><td>08</td></tr>
+              <tr><td>位置一直往一个方向漂</td><td>中心角度没标定 / 机械零点偏</td><td>重新标 <code>CENTER_ANGLE</code></td><td>12</td></tr>
+              <tr><td>代码改完没反应</td><td>PID 在中断里，但变量没加 <code>volatile</code> 或没 <code>static</code></td><td>查变量声明</td><td>02</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="subheading">速度环整定顺序（照着做就行）</h3>
+        <ol class="step-list">
+          <li><strong>Ki = 0，Kd = 0，Kp 从 0 开始加</strong><p>加到电机能明显转起来、且目标阶跃时有一点超调。这时候静差会很大，正常。</p></li>
+          <li><strong>加 Ki，把静差消掉</strong><p>每次加一点，直到稳态误差接近 0。如果开始出现"慢慢荡"，说明 Ki 过了，退回去一点。</p></li>
+          <li><strong>有必要再加 Kd</strong><p>速度环一般不太需要 Kd；位置环和角度环才靠它阻尼。加 Kd 后如果抖动变大，先怀疑噪声，上不完全微分。</p></li>
+          <li><strong>最后加保护</strong><p>输出限幅、积分限幅、死区、停机条件。这些不改变动态性能，但决定炸不炸电机。</p></li>
+        </ol>
+
+        <div class="callout tip">
+          <span class="callout-mark">2</span>
+          <div>
+            <strong>一定要看波形，不要只看 OLED 上的数字</strong>
+            <p>工程里已经写好了 <code>Serial_Printf("%f,%f,%f\r\n", Target, Actual, Out)</code>，用串口绘图工具（SerialPlot 之类）把三条线画出来。<b>调参时你需要的不是"现在是多少"，而是"过去两秒它怎么动的"</b>——超调、振荡、饱和，全都只在波形里看得出来。</p>
+          </div>
+        </div>
+
+        <h3 class="subheading">上板前自检清单</h3>
+        <ul class="check-list">
+          <li><strong>极性对：</strong>给正输出，编码器读数变大。反了就换线或取负。</li>
+          <li><strong>方向对：</strong><code>Motor_SetPWM</code> 里 PB12/PB13 一高一低，正负输出确实对应正反转。</li>
+          <li><strong>节拍对：</strong>用示波器或翻转 LED 确认中断真是 1 ms，分频真是 40。</li>
+          <li><strong>限幅对：</strong>输出被限制在 ±100 以内，且 <code>int8_t</code> 不会溢出。</li>
+          <li><strong>编码器对：</strong>手转一圈，读数约 408（或你实测的值），清零时机正确。</li>
+          <li><strong>故障保护：</strong>拔掉电机线、卡住轮子，程序不会疯狂积分。</li>
+          <li><strong>串口能看：</strong>三条曲线能同时画出来，采样率够看细节。</li>
+        </ul>
+
+        <div class="callout important">
+          <span class="callout-mark">1</span>
+          <div>
+            <strong>公式速查</strong>
+            <p><b>位置式：</b><code>Out = Kp·e + Ki·Σe + Kd·(e−e₁)</code><br>
+            <b>增量式：</b><code>ΔOut = Kp·(e−e₁) + Ki·e + Kd·(e−2e₁+e₂)</code><br>
+            <b>积分分离：</b><code>|e| &lt; 阈值</code> 才积分<br>
+            <b>变速积分：</b><code>C = 1/(k·|e|+1)</code>，<code>Σe += C·e</code><br>
+            <b>微分先行：</b><code>D = −Kd·(Actual − Actual₁)</code><br>
+            <b>不完全微分：</b><code>D = (1−a)·Kd·Δe + a·D<sub>prev</sub></code><br>
+            <b>串级：</b>外环输出 → 内环目标，内环更快</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+      <footer class="footer">
+        <div class="finish-note">
+          <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M3 26c5 0 6-9 11-9s6 6 11 6 5-5 8-5"/></svg>
+          <p>
+            <strong>写完了，但真正的调试才刚开始。</strong>
+            这份笔记的代码全部来自 <code>算法1- 1PID全套\程序源码\程序源码-有注释版</code>，16 个工程一个没漏；参数、引脚、定时器分频都可以回去逐行对照。
+            仿真里的电机是一阶惯性模型，它解释得了"为什么超调""为什么静差"，但解释不了齿轮间隙、电池内阻和地面打滑——那些只能上板子才知道。
+          </p>
+        </div>
+        <div class="footer-meta">
+          <span>F103C8T6 · StdPeriph</span>
+          <span>F407ZGT6 · HAL / CubeMX</span>
+          <span>源码出处：江协科技 PID 全套</span>
+          <span>离线可用 · 无外部依赖</span>
+        </div>
+      </footer>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
