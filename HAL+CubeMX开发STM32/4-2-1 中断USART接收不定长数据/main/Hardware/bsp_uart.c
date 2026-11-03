@@ -1,5 +1,6 @@
 #include "bsp_uart.h"
 #include "string.h"
+#include <stdio.h>
 
 static uint8_t rx_data;		//单字节接收Buffer
 static char rx_buffer[RX_LINE_MAX];
@@ -62,5 +63,27 @@ uint8_t UART_ReadCmd(uint8_t *cmd_buf)
 		return 1;
 	}
 	return 0;
+}
+
+/*
+ * @函数：printf重定向
+ */
+int fputc(int ch, FILE *f)
+{
+	uint8_t Serial_data = (uint8_t)ch;
+	(void)f;
+	
+	if(huart_uart1 == NULL)
+	{
+		return ch;
+	}
+	
+	if(Serial_data == '\n')
+	{
+		uint8_t Serial_cr = '\r';
+		HAL_UART_Transmit(huart_uart1, &Serial_cr, 1, HAL_MAX_DELAY);
+	}
+	
+	HAL_UART_Transmit(huart_uart1, &Serial_data, 1, HAL_MAX_DELAY);
 }
 
