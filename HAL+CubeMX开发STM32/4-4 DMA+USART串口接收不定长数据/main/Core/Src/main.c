@@ -24,7 +24,10 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "bsp_uart.h"
+#include "LED.h"
+#include "KEY.h"
+#include "Buzzer.h"
+#include "string.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -46,6 +49,12 @@
 
 /* USER CODE BEGIN PV */
 
+// static uint8_t KeyNum = 0;
+// static uint8_t i = 0;
+static uint8_t receive_data[50] = {0};  
+static uint8_t transmit_data[50] = {0};
+static volatile uint8_t uart_tx_busy = 0;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -56,6 +65,47 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
+{
+  if(huart == &huart1)
+  {
+    if((Size >= 2U) &&
+       ((receive_data[1] == '0') || (receive_data[1] == '1')))
+    {
+      GPIO_PinState state = (receive_data[1] == '0') ? GPIO_PIN_RESET : GPIO_PIN_SET;
+
+      if(receive_data[0] == '0')
+      {
+        HAL_GPIO_WritePin(GPIOF, LED1_Pin, state);
+      }
+      else if(receive_data[0] == '1')
+      {
+        HAL_GPIO_WritePin(GPIOF, LED2_Pin, state);
+      }
+    }
+
+    if((Size > 0U) && (Size <= sizeof(transmit_data)) && (uart_tx_busy == 0U))
+    {
+      memcpy(transmit_data, receive_data, Size);
+      uart_tx_busy = 1U;
+      if(HAL_UART_Transmit_DMA(huart, transmit_data, Size) != HAL_OK)
+      {
+        uart_tx_busy = 0U;
+      }
+    }
+
+    HAL_UARTEx_ReceiveToIdle_DMA(huart, receive_data, sizeof(receive_data));
+    __HAL_DMA_DISABLE_IT(huart->hdmarx, DMA_IT_HT);
+  }
+}
+
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
+{
+  if(huart == &huart1)
+  {
+    uart_tx_busy = 0U;
+  }
+}
 
 /* USER CODE END 0 */
 
@@ -76,7 +126,8 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-
+  LED_Init();
+  Buzzer_Init();
   /* USER CODE END Init */
 
   /* Configure the system clock */
@@ -92,18 +143,28 @@ int main(void)
   MX_USART1_UART_Init();
   
   /* USER CODE BEGIN 2 */
+
+  /*串口接收不定长数据*/
   HAL_UARTEx_ReceiveToIdle_DMA(&huart1, receive_data, sizeof(receive_data));
   __HAL_DMA_DISABLE_IT(huart1.hdmarx, DMA_IT_HT);
+	
+	// char message[] = "Hello world";
+  
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+    
+    
+    
+    
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
   }
+    
   /* USER CODE END 3 */
 }
 

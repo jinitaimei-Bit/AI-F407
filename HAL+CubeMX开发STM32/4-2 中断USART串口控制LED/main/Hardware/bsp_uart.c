@@ -48,3 +48,85 @@ uint8_t UART_ReadCmd(uint8_t *cmd_buf)
 	}
 	return 0;
 }
+
+/*
+ * @函数：printf重定向
+ */
+int fputc(int ch, FILE *f)
+{
+	uint8_t Serial_data = (uint8_t)ch;
+	(void)f;
+	
+	if(huart_uart1 == NULL)
+	{
+		return ch;
+	}
+	
+	if(Serial_data == '\n')
+	{
+		uint8_t Serial_cr = '\r';
+		HAL_UART_Transmit(huart_uart1, &Serial_cr, 1, HAL_MAX_DELAY);
+	}
+	
+	HAL_UART_Transmit(huart_uart1, &Serial_data, 1, HAL_MAX_DELAY);
+}
+
+/*
+ * @串口格式化打印
+ * @param huart : 目标串口句柄
+ * @param fmt   : 格式化字符串，用法同 printf
+ * @retval      : 实际发送的字节数；<0 表示格式化失败或串口无效
+ */
+int Serial_Printf(UART_HandleTypeDef *huart, const char *fmt, ...)
+{
+	char buf[SERIAL_PRINTF_BUF_SIZE];
+	va_list ap;
+	int len;
+	int sent = 0;
+	
+	if(huart == NULL || fmt == NULL)
+	{
+		return -1;
+	}
+	
+	va_start(ap, fmt);
+	len = vsnprintf(buf, sizeof(buf), fmt, ap);
+	va_end(ap);
+	
+	if(len < 0)
+	{
+		return -1;
+	}
+	
+	if(len >= (int)sizeof(buf))
+	{
+		len = (int)sizeof(buf) - 1;
+	}
+	
+	if(len == 0)
+	{
+		return 0;
+	}
+	
+	for(int i = 0; i < len; i++)
+	{
+		if(buf[i] == '\n')
+		{
+			uint8_t cr = '\r';
+			if(HAL_UART_Transmit(huart, &cr, 1, HAL_MAX_DELAY) != HAL_OK)
+			{
+				return sent;
+			}
+			sent++;
+		}
+		
+		if(HAL_UART_Transmit(huart, (uint8_t *)&buf[i], 1, HAL_MAX_DELAY) != HAL_OK)
+		{
+			return sent;
+		}
+		sent++;
+	}
+	
+	return sent;
+}
+
