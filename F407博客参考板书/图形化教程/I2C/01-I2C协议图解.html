@@ -1,0 +1,3899 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="STM32 IIC(I2C) 通信图解教程：开漏与上拉、线与、起始/终止、数据有效性、发送与接收字节波形、应答位、7 位地址、地址冲突、完整读写帧波形，并与 UART 逐项对比。">
+<title>IIC 通信图解 · 从两根线到完整帧</title>
+<style>
+:root {
+  --paper: #f4f0e7;
+  --paper-2: #ece5d7;
+  --card: #fffdf8;
+  --ink: #16211e;
+  --ink-2: #2b3833;
+  --muted: #64716b;
+  --line: #d9d1c1;
+  --line-2: #c7bda9;
+  --teal: #0f766e;
+  --teal-2: #0b5d57;
+  --teal-soft: #d8efe9;
+  --blue: #1d4ed8;
+  --blue-soft: #e4ebff;
+  --orange: #b45309;
+  --orange-soft: #ffead8;
+  --red: #b42318;
+  --red-soft: #fde4e1;
+  --gold: #8a6a1f;
+  --gold-soft: #f8eccb;
+  --purple: #6d28d9;
+  --purple-soft: #ece5ff;
+  --code: #0d1614;
+  --code-2: #12201d;
+  --code-ink: #d9e9e2;
+  --shadow: 0 18px 44px rgba(22, 33, 30, .08);
+  --shadow-sm: 0 8px 20px rgba(22, 33, 30, .06);
+  --radius: 18px;
+  --sidebar: 274px;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  color: var(--ink);
+  background:
+    radial-gradient(1100px 520px at 78% -10%, rgba(15, 118, 110, .10), transparent 62%),
+    radial-gradient(900px 460px at 8% 18%, rgba(180, 83, 9, .07), transparent 58%),
+    var(--paper);
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  text-rendering: optimizeLegibility;
+}
+
+::selection { background: rgba(15, 118, 110, .22); }
+
+a { color: var(--teal-2); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { color: var(--orange); }
+
+/* ---------- progress + sidebar ---------- */
+.progress {
+  position: fixed; inset: 0 auto auto 0; z-index: 80;
+  height: 3px; width: 0%;
+  background: linear-gradient(90deg, var(--teal), #2fa99e, var(--orange));
+  box-shadow: 0 0 14px rgba(15, 118, 110, .45);
+  transition: width .12s linear;
+}
+
+.sidebar {
+  position: fixed; inset: 0 auto 0 0; z-index: 60;
+  width: var(--sidebar);
+  padding: 26px 18px 24px;
+  overflow-y: auto;
+  color: #eaf1ec;
+  background:
+    linear-gradient(160deg, rgba(255,255,255,.055), transparent 38%),
+    linear-gradient(180deg, #11221e 0%, #0c1714 100%);
+  border-right: 1px solid rgba(255,255,255,.08);
+}
+.sidebar::-webkit-scrollbar { width: 6px; }
+.sidebar::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 99px; }
+
+.brand { padding: 4px 8px 16px; border-bottom: 1px solid rgba(255,255,255,.12); }
+.brand .en {
+  display: block;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 25px; font-weight: 700; letter-spacing: .1em; color: #fff;
+}
+.brand .cn { display: block; margin-top: 2px; font-size: 12px; letter-spacing: .3em; color: #8fd3c8; }
+.brand .meta { display: block; margin-top: 12px; color: #9fb1aa; font-size: 11.5px; letter-spacing: .04em; }
+
+.nav-title {
+  margin: 22px 8px 8px;
+  color: #7f948c; font-size: 10.5px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase;
+}
+.side-nav { display: flex; flex-direction: column; gap: 2px; }
+.side-nav a {
+  display: grid; grid-template-columns: 26px 1fr; gap: 8px; align-items: baseline;
+  padding: 7px 9px; border-radius: 9px;
+  color: #c7d5cf; text-decoration: none; font-size: 13px; line-height: 1.45;
+  transition: background .18s, color .18s, transform .18s;
+}
+.side-nav a .n { color: #6e8a80; font-family: "Cascadia Code", Consolas, monospace; font-size: 10.5px; }
+.side-nav a:hover { background: rgba(255,255,255,.065); color: #fff; transform: translateX(2px); }
+.side-nav a.active { background: rgba(28, 154, 139, .18); color: #fff; box-shadow: inset 2px 0 0 #45bfb1; }
+.side-nav a.active .n { color: #7fe0d3; }
+
+.side-note {
+  margin: 22px 8px 0; padding: 12px 12px 11px;
+  border: 1px solid rgba(255,255,255,.10); border-radius: 12px;
+  background: rgba(255,255,255,.035);
+  color: #9fb1aa; font-size: 11.5px; line-height: 1.65;
+}
+.side-note b { color: #d9e9e2; }
+.side-note a { color: #7fe0d3; text-decoration: none; border-bottom: 1px dashed rgba(127,224,211,.45); }
+.side-note a:hover { color: #fff; border-bottom-color: #fff; }
+.side-note .bar { display: flex; height: 5px; border-radius: 99px; overflow: hidden; background: rgba(255,255,255,.09); margin: 8px 0 6px; }
+.side-note .bar i { display: block; height: 100%; background: linear-gradient(90deg, #45bfb1, #2fa99e); }
+
+/* ---------- layout ---------- */
+main { margin-left: var(--sidebar); min-width: 0; }
+.wrap { width: min(1080px, calc(100% - 72px)); margin: 0 auto; }
+section { scroll-margin-top: 24px; padding: 58px 0 8px; }
+section + section { border-top: 1px solid rgba(199, 189, 169, .55); }
+
+/* ---------- hero ---------- */
+.hero {
+  position: relative;
+  min-height: 100vh;
+  display: flex; align-items: center;
+  padding: 64px 0 54px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+}
+.hero::before {
+  content: ""; position: absolute; inset: 0;
+  background-image:
+    linear-gradient(rgba(22,33,30,.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(22,33,30,.035) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: linear-gradient(180deg, rgba(0,0,0,.75), transparent 82%);
+  pointer-events: none;
+}
+.hero::after {
+  content: ""; position: absolute; right: -140px; top: 8%; width: 580px; height: 580px;
+  border: 1px solid rgba(15,118,110,.16); border-radius: 50%;
+  box-shadow: 0 0 0 56px rgba(15,118,110,.035), 0 0 0 112px rgba(15,118,110,.02);
+  pointer-events: none;
+}
+.hero .wrap { position: relative; z-index: 2; }
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 9px;
+  margin-bottom: 20px; padding: 6px 11px;
+  border: 1px solid rgba(15,118,110,.26); border-radius: 99px;
+  background: rgba(255,253,248,.65);
+  color: var(--teal-2); font-size: 11.5px; font-weight: 700; letter-spacing: .15em;
+}
+.eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 0 4px rgba(15,118,110,.12); }
+
+h1 {
+  max-width: 900px; margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", "Songti SC", "SimSun", serif;
+  font-size: clamp(40px, 5.2vw, 76px);
+  line-height: 1.06; letter-spacing: -.035em; font-weight: 700;
+}
+h1 .accent {
+  color: var(--teal-2);
+  background: linear-gradient(180deg, transparent 64%, rgba(15,118,110,.18) 64%);
+}
+.hero .sub {
+  max-width: 780px; margin: 24px 0 0;
+  color: var(--ink-2); font-size: clamp(16px, 1.5vw, 19px); line-height: 1.85;
+}
+.hero .sub b { color: var(--ink); }
+.hero .byline { margin-top: 26px; color: var(--muted); font-size: 13px; }
+.hero .byline code { color: var(--teal-2); background: rgba(15,118,110,.08); padding: 2px 6px; border-radius: 5px; }
+
+.hero-stats {
+  display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px;
+  max-width: 840px; margin-top: 34px;
+}
+.stat {
+  padding: 14px 15px 13px; border: 1px solid var(--line); border-radius: 13px;
+  background: rgba(255,253,248,.78); backdrop-filter: blur(6px);
+}
+.stat .k { display: block; color: var(--muted); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; }
+.stat .v { display: block; margin-top: 3px; color: var(--ink); font-family: "Cascadia Code", Consolas, monospace; font-size: 17px; font-weight: 700; }
+
+.hero-wave { margin-top: 34px; max-width: 860px; }
+.hero-wave svg { display: block; width: 100%; height: auto; }
+
+/* ---------- headings ---------- */
+.section-head { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 20px; }
+.section-no {
+  flex: 0 0 auto; min-width: 58px;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 14px; font-weight: 700; color: var(--teal);
+  padding-top: 8px; letter-spacing: .06em;
+}
+.section-title { min-width: 0; }
+.kicker { margin: 0 0 3px; color: var(--orange); font-size: 11px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
+h2 {
+  margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", "Songti SC", "SimSun", serif;
+  font-size: clamp(28px, 3.1vw, 42px); line-height: 1.18; letter-spacing: -.02em;
+}
+h3 { margin: 36px 0 10px; font-size: 21px; line-height: 1.4; letter-spacing: -.015em; }
+h4 { margin: 24px 0 8px; font-size: 16.5px; line-height: 1.5; }
+h2 code, h3 code { font-size: .82em; }
+.lead { margin: 10px 0 0; max-width: 880px; color: var(--ink-2); font-size: 17px; line-height: 1.9; }
+.muted { color: var(--muted); }
+.small { font-size: 13.5px; line-height: 1.7; }
+
+/* ---------- text elements ---------- */
+p { margin: 13px 0; }
+strong { color: var(--ink); }
+em { color: var(--orange); font-style: normal; }
+code {
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  font-size: .88em; color: #0b5d57;
+  background: rgba(15,118,110,.075);
+  padding: .12em .38em; border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+ul, ol { margin: 10px 0 14px; padding-left: 1.35em; }
+li { margin: 6px 0; }
+li::marker { color: var(--teal); }
+hr { border: 0; border-top: 1px dashed var(--line-2); margin: 30px 0; }
+
+/* ---------- cards / grids ---------- */
+.grid { display: grid; gap: 14px; }
+.grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.card {
+  padding: 21px 21px 19px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: rgba(255,253,248,.88); box-shadow: var(--shadow-sm);
+}
+.card h3, .card h4 { margin-top: 0; }
+.card p:last-child, .card ul:last-child { margin-bottom: 0; }
+.card .tag { margin-bottom: 10px; }
+.card.teal { border-top: 3px solid var(--teal); }
+.card.blue { border-top: 3px solid var(--blue); }
+.card.orange { border-top: 3px solid var(--orange); }
+.card.red { border-top: 3px solid var(--red); }
+.card.purple { border-top: 3px solid var(--purple); }
+
+.tag {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 8px; border-radius: 99px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: .06em;
+  background: var(--paper-2); color: var(--muted);
+  border: 1px solid rgba(199,189,169,.65);
+}
+.tag.teal { background: var(--teal-soft); color: var(--teal-2); border-color: rgba(15,118,110,.18); }
+.tag.blue { background: var(--blue-soft); color: #173ea8; border-color: rgba(29,78,216,.16); }
+.tag.orange { background: var(--orange-soft); color: #8f3b06; border-color: rgba(180,83,9,.16); }
+.tag.red { background: var(--red-soft); color: #8e1c14; border-color: rgba(180,35,24,.16); }
+.tag.gold { background: var(--gold-soft); color: var(--gold); border-color: rgba(138,106,31,.18); }
+.tag.purple { background: var(--purple-soft); color: #4c1d95; border-color: rgba(109,40,217,.18); }
+
+/* ---------- callouts ---------- */
+.callout {
+  position: relative;
+  margin: 20px 0; padding: 17px 20px 16px 52px;
+  border: 1px solid var(--line); border-left: 4px solid var(--teal);
+  border-radius: 0 13px 13px 0;
+  background: rgba(255,253,248,.78);
+  box-shadow: 0 4px 14px rgba(22,33,30,.03);
+}
+.callout::before {
+  content: "i"; position: absolute; left: 16px; top: 17px;
+  display: grid; place-items: center; width: 22px; height: 22px;
+  border-radius: 50%; background: var(--teal); color: #fff;
+  font-family: Georgia, serif; font-size: 14px; font-weight: 700;
+}
+.callout .ct { display: block; margin-bottom: 3px; color: var(--teal-2); font-size: 11px; font-weight: 800; letter-spacing: .14em; }
+.callout p:last-child { margin-bottom: 0; }
+.callout.warn { border-left-color: var(--red); background: rgba(253,228,225,.45); }
+.callout.warn::before { content: "!"; background: var(--red); }
+.callout.warn .ct { color: var(--red); }
+.callout.tip { border-left-color: var(--orange); background: rgba(255,234,216,.5); }
+.callout.tip::before { content: "★"; background: var(--orange); font-size: 12px; }
+.callout.tip .ct { color: var(--orange); }
+.callout.quote { border-left-color: var(--blue); background: rgba(228,235,255,.48); }
+.callout.quote::before { content: "“"; background: var(--blue); font-family: Georgia, serif; font-size: 19px; }
+.callout.quote .ct { color: var(--blue); }
+.callout.note { border-left-color: var(--purple); background: rgba(236,229,255,.5); }
+.callout.note::before { content: "?"; background: var(--purple); }
+.callout.note .ct { color: #4c1d95; }
+
+.analogy {
+  margin: 22px 0; padding: 19px 22px;
+  border: 1px solid rgba(138,106,31,.22); border-radius: 14px;
+  background: linear-gradient(135deg, rgba(248,236,203,.7), rgba(255,253,248,.82));
+}
+.analogy .label { display: block; margin-bottom: 4px; color: var(--gold); font-size: 10.5px; font-weight: 800; letter-spacing: .18em; }
+.analogy p:last-child { margin-bottom: 0; }
+
+/* ---------- tables ---------- */
+.table-wrap { margin: 18px 0; overflow-x: auto; border: 1px solid var(--line); border-radius: 13px; background: var(--card); }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; line-height: 1.6; }
+th, td { padding: 10px 13px; text-align: left; vertical-align: top; border-bottom: 1px solid rgba(217,209,193,.7); }
+th { background: rgba(236,229,215,.55); color: var(--ink-2); font-size: 11.5px; font-weight: 800; letter-spacing: .04em; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td code { font-size: .84em; }
+table.compact th, table.compact td { padding: 8px 10px; }
+.table-note { margin: -8px 0 18px; color: var(--muted); font-size: 12px; }
+td.win { color: var(--teal-2); font-weight: 700; }
+td.lose { color: var(--muted); }
+
+/* ---------- code ---------- */
+.code-card {
+  margin: 22px 0; border: 1px solid rgba(13,22,20,.14); border-radius: 14px; overflow: hidden;
+  background: var(--code); box-shadow: 0 16px 34px rgba(13,22,20,.13);
+}
+.code-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 13px; border-bottom: 1px solid rgba(255,255,255,.09);
+  background: rgba(255,255,255,.035); color: #9fb9af;
+  font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; letter-spacing: .02em;
+}
+.code-head .dots { display: flex; gap: 5px; margin-right: 2px; }
+.code-head .dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.18); }
+.code-head .dots i:nth-child(1) { background: #e06c5b; }
+.code-head .dots i:nth-child(2) { background: #d7a84a; }
+.code-head .dots i:nth-child(3) { background: #58a77c; }
+.code-head .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copy-btn {
+  margin-left: auto; flex: 0 0 auto;
+  padding: 3px 9px; border: 1px solid rgba(255,255,255,.16); border-radius: 6px;
+  background: rgba(255,255,255,.06); color: #cfe2da; font-size: 10.5px; cursor: pointer;
+  font-family: inherit;
+}
+.copy-btn:hover { background: rgba(255,255,255,.12); color: #fff; }
+pre {
+  margin: 0; padding: 18px 19px 20px; overflow: auto;
+  color: #e8f3ee; background: var(--code);
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  font-size: 13.2px; line-height: 1.78;
+  tab-size: 4;
+}
+/* 关键：pre 里的 code 不能继承浅色卡片上的深绿色，否则黑底深字看不见 */
+pre code {
+  color: inherit; background: none; padding: 0; border-radius: 0;
+  font-size: inherit; overflow-wrap: normal;
+}
+pre .p { color: #d8b4fe; }
+pre .k { color: #7dd3fc; }
+pre .t { color: #fbbf24; }
+pre .f { color: #f0abfc; }
+pre .s { color: #86efac; }
+pre .c { color: #8aa8a0; font-style: italic; }
+pre .n { color: #fdba74; }
+pre .hl { background: rgba(251,191,36,.16); box-shadow: inset 2px 0 0 #fbbf24; display: inline-block; width: 100%; }
+pre .hl2 { background: rgba(45,212,191,.16); display: inline-block; padding: 0 3px; border-radius: 3px; }
+.code-note { margin: -10px 0 22px; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+.code-note b { color: var(--ink-2); }
+
+/* ---------- figures ---------- */
+.figure {
+  margin: 20px 0; padding: 15px 16px 11px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: rgba(255,253,248,.92); box-shadow: var(--shadow-sm);
+}
+.fig-scroll { width: 100%; }
+.figure svg { display: block; width: 100%; height: auto; }
+.figure figcaption { margin-top: 8px; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+.figure figcaption b { color: var(--ink-2); }
+.figure.flush { padding: 0; overflow: hidden; }
+.figure.flush figcaption { padding: 10px 16px 12px; border-top: 1px solid var(--line); background: rgba(236,229,215,.3); margin: 8px 0 0; }
+
+/* ---------- SVG common ---------- */
+.svg-card { fill: #fffdf8; stroke: #d9d1c1; stroke-width: 1.2; }
+.svg-panel { fill: #f8f4eb; stroke: #ddd5c6; stroke-width: 1; }
+.svg-ink { fill: #16211e; }
+.svg-muted { fill: #64716b; }
+.svg-teal { fill: #0f766e; }
+.svg-blue { fill: #1d4ed8; }
+.svg-orange { fill: #b45309; }
+.svg-red { fill: #b42318; }
+.svg-purple { fill: #6d28d9; }
+.svg-white { fill: #fff; }
+.svg-line { stroke: #b9ad99; stroke-width: 1.2; fill: none; }
+.svg-line-teal { stroke: #0f766e; stroke-width: 2; fill: none; }
+.svg-line-blue { stroke: #1d4ed8; stroke-width: 2; fill: none; }
+.svg-line-orange { stroke: #b45309; stroke-width: 2; fill: none; }
+.svg-dash { stroke: #b9ad99; stroke-width: 1; stroke-dasharray: 4 5; fill: none; }
+.svg-text { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+.svg-mono { font-family: "Cascadia Code", Consolas, monospace; }
+
+/* ---------- 波形容器 ---------- */
+.wave {
+  margin: 18px 0; padding: 15px 16px 12px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: rgba(255,253,248,.94); box-shadow: var(--shadow-sm);
+}
+.wave-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.wave-head b { font-size: 13.5px; }
+.wave svg { display: block; width: 100%; height: auto; }
+.wlegend { display: flex; flex-wrap: wrap; gap: 12px; margin: 4px 0 8px; color: var(--muted); font-size: 11px; }
+.wlegend i { display: inline-block; width: 18px; height: 0; border-top: 3px solid var(--ink); vertical-align: middle; margin-right: 5px; border-radius: 2px; }
+.wlegend i.m { border-top-color: var(--teal); }
+.wlegend i.s { border-top-color: var(--orange); }
+.wlegend i.r { border-top-color: #b9ad99; border-top-style: dashed; }
+.wlegend i.pu { border-top-style: dotted; border-top-color: var(--purple); }
+.wlegend span.sw { display: inline-flex; align-items: center; }
+.wlegend span.bx { display: inline-block; width: 13px; height: 13px; border-radius: 3px; margin-right: 5px; border: 1px solid rgba(199,189,169,.7); }
+.wlegend span.bx.put { background: rgba(255,234,216,.9); }
+.wlegend span.bx.get { background: rgba(216,239,233,.9); }
+
+/* ---------- 位带 ---------- */
+.bitstrip { display: flex; gap: 3px; margin: 10px 0 4px; }
+.bit {
+  flex: 1 1 0; min-width: 0; padding: 5px 2px;
+  border: 1px solid var(--line); border-radius: 7px; background: #fff;
+  text-align: center; font-family: "Cascadia Code", Consolas, monospace; font-size: 11.5px;
+  color: var(--ink-2); transition: opacity .18s, box-shadow .18s, border-color .18s;
+}
+.bit .lb { display: block; font-size: 9px; color: var(--muted); letter-spacing: .04em; }
+.bit .dv { display: block; font-size: 8.5px; margin-top: 1px; }
+.bit .dv.m { color: var(--teal-2); }
+.bit .dv.s { color: #8f3b06; }
+.bit .dv.bus { color: var(--muted); }
+.bit.m { border-color: rgba(15,118,110,.4); background: var(--teal-soft); }
+.bit.s { border-color: rgba(180,83,9,.4); background: var(--orange-soft); }
+.bit.ctrl { border-color: rgba(109,40,217,.35); background: var(--purple-soft); }
+.bit.cur { box-shadow: 0 0 0 2px rgba(22,33,30,.16); border-color: var(--ink); }
+.bit.dim { opacity: .32; }
+
+/* ---------- 控件 ---------- */
+.btn {
+  padding: 7px 13px; border: 1px solid var(--teal); border-radius: 9px;
+  background: var(--teal); color: #fff; font-family: inherit; font-size: 12.5px; font-weight: 700;
+  cursor: pointer; transition: background .16s, transform .16s;
+}
+.btn:hover { background: var(--teal-2); transform: translateY(-1px); }
+.btn.ghost { background: transparent; color: var(--teal-2); }
+.btn.ghost:hover { background: var(--teal-soft); }
+.btn.orange { background: var(--orange); border-color: var(--orange); }
+.btn.orange:hover { background: #8f3b06; }
+.btn.red { background: var(--red); border-color: var(--red); }
+.btn.red:hover { background: #8e1c14; }
+.btn:disabled { opacity: .42; cursor: not-allowed; transform: none; }
+.ctl-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 6px; }
+.seg { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: rgba(236,229,215,.5); }
+.seg button {
+  padding: 5px 11px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
+}
+.seg button.active { background: var(--card); color: var(--ink); box-shadow: 0 1px 4px rgba(22,33,30,.08); }
+.seg button.active.teal { color: var(--teal-2); }
+.seg button.active.orange { color: #8f3b06; }
+.play-note { color: var(--muted); font-size: 11.5px; }
+.readout { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin: 10px 0 4px; }
+.readout.c2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.readout.c4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
+.readout div { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,253,248,.8); }
+.readout .k { display: block; color: var(--muted); font-size: 10.5px; }
+.readout .v { display: block; margin-top: 3px; font-family: "Cascadia Code", Consolas, monospace; font-size: 16px; font-weight: 700; color: var(--teal-2); }
+.readout .v.warn { color: var(--red); }
+.field { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.field input[type=text], .field input[type=number], .field select {
+  padding: 6px 9px; border: 1px solid var(--line-2); border-radius: 8px; background: #fff;
+  color: var(--ink); font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px; width: 108px;
+}
+.field select { width: auto; font-family: inherit; }
+.field input:focus, .field select:focus { outline: 2px solid rgba(15,118,110,.22); border-color: var(--teal); }
+
+/* ---------- 线与演示 ---------- */
+.androw { display: grid; gap: 8px; margin: 12px 0; }
+.dev {
+  display: grid; grid-template-columns: 96px 1fr auto; gap: 10px; align-items: center;
+  padding: 9px 12px; border: 1px solid var(--line); border-radius: 11px; background: rgba(255,253,248,.85);
+}
+.dev b { font-size: 12.5px; }
+.dev .st { font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; color: var(--muted); }
+.dev.pull { border-color: rgba(180,35,24,.4); background: rgba(253,228,225,.5); }
+.dev.pull .st { color: var(--red); font-weight: 700; }
+.mini {
+  padding: 4px 9px; border: 1px solid var(--line-2); border-radius: 7px; background: #fff;
+  font-family: inherit; font-size: 11px; font-weight: 700; color: var(--muted); cursor: pointer;
+}
+.mini.on { border-color: rgba(180,35,24,.45); background: var(--red-soft); color: var(--red); }
+.busbar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 13px 16px; border: 1px solid var(--teal); border-radius: 12px;
+  background: linear-gradient(90deg, rgba(216,239,233,.75), rgba(255,253,248,.85));
+  margin: 10px 0 4px;
+}
+.busbar.low { border-color: var(--red); background: linear-gradient(90deg, rgba(253,228,225,.8), rgba(255,253,248,.85)); }
+.busbar .lbl { font-size: 12.5px; font-weight: 800; color: var(--ink-2); }
+.busbar .lvl { font-family: "Cascadia Code", Consolas, monospace; font-size: 24px; font-weight: 700; color: var(--teal-2); }
+.busbar.low .lvl { color: var(--red); }
+.busbar .why { font-size: 12px; color: var(--muted); }
+
+/* ---------- 帧步进 ---------- */
+.framebar { display: flex; gap: 3px; margin: 12px 0 8px; overflow-x: auto; padding-bottom: 4px; }
+.fcell {
+  flex: 1 1 0; min-width: 58px; padding: 7px 4px;
+  border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  text-align: center; font-family: "Cascadia Code", Consolas, monospace; font-size: 11px;
+  color: var(--ink-2); cursor: pointer; transition: all .16s;
+}
+.fcell .lb { display: block; font-size: 9px; color: var(--muted); }
+.fcell.ack { background: var(--teal-soft); border-color: rgba(15,118,110,.35); }
+.fcell.nack { background: var(--red-soft); border-color: rgba(180,35,24,.35); }
+.fcell.ctrl { background: var(--purple-soft); border-color: rgba(109,40,217,.3); }
+.fcell.cur { box-shadow: 0 0 0 2px rgba(22,33,30,.18); border-color: var(--ink); transform: translateY(-2px); }
+.fcell.done { opacity: .5; }
+.stepbox {
+  min-height: 84px; margin: 8px 0 0; padding: 14px 16px;
+  border: 1px dashed var(--line-2); border-radius: 12px; background: rgba(236,229,215,.35);
+}
+.stepbox h4 { margin: 0 0 4px; font-size: 14.5px; }
+.stepbox p { margin: 3px 0; font-size: 13.5px; }
+.stepbox .who { font-size: 11.5px; }
+
+/* ---------- 步骤 / 阶梯 ---------- */
+.steps { margin: 22px 0; }
+.step { position: relative; display: grid; grid-template-columns: 42px 1fr; gap: 14px; padding-bottom: 22px; }
+.step:not(:last-child)::before {
+  content: ""; position: absolute; left: 20px; top: 42px; bottom: 0; width: 2px; background: linear-gradient(180deg, var(--teal), rgba(15,118,110,.15));
+}
+.step-no {
+  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%;
+  background: var(--teal); color: #fff; font-family: "Cascadia Code", Consolas, monospace; font-size: 13px; font-weight: 700;
+  box-shadow: 0 0 0 5px rgba(15,118,110,.1);
+}
+.step-body { padding-top: 2px; }
+.step-body h4 { margin: 0 0 4px; font-size: 16.5px; }
+.step-body p { margin: 4px 0; }
+
+/* ---------- 清单 ---------- */
+.checklist { list-style: none; padding: 0; margin: 14px 0; }
+.checklist li { position: relative; padding: 8px 0 8px 30px; border-bottom: 1px dashed rgba(199,189,169,.65); }
+.checklist li:last-child { border-bottom: 0; }
+.checklist li::before {
+  content: ""; position: absolute; left: 0; top: 11px; width: 18px; height: 18px;
+  border: 1.6px solid var(--line-2); border-radius: 5px; background: #fff;
+}
+.checklist li.ok::before { content: "✓"; color: #fff; background: var(--teal); border-color: var(--teal); font-size: 12px; font-weight: 700; text-align: center; line-height: 17px; }
+.checklist li.bad::before { content: "✕"; color: #fff; background: var(--red); border-color: var(--red); font-size: 12px; font-weight: 700; text-align: center; line-height: 17px; }
+.checklist li b { color: var(--ink); }
+.checklist li code { font-size: .82em; }
+
+/* ---------- 问题索引 ---------- */
+.qa { display: grid; gap: 8px; margin: 16px 0; }
+.qa a {
+  display: grid; grid-template-columns: 30px 1fr auto; gap: 11px; align-items: center;
+  padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px;
+  background: rgba(255,253,248,.85); text-decoration: none; color: var(--ink-2);
+  font-size: 13.5px; transition: border-color .16s, transform .16s, background .16s;
+}
+.qa a:hover { border-color: rgba(15,118,110,.45); background: var(--teal-soft); transform: translateX(3px); }
+.qa a .qn { font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; font-weight: 800; color: var(--orange); }
+.qa a .goto { font-size: 10.5px; color: var(--muted); font-family: "Cascadia Code", Consolas, monospace; }
+
+/* ---------- misc ---------- */
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.vs { display: grid; grid-template-columns: 1fr 46px 1fr; gap: 10px; align-items: stretch; margin: 18px 0; }
+.vs .mid { display: grid; place-items: center; font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; font-weight: 800; color: var(--muted); }
+.vs .col { padding: 16px 17px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,253,248,.9); }
+.vs .col.i2c { border-top: 3px solid var(--teal); }
+.vs .col.uart { border-top: 3px solid var(--orange); }
+.vs .col h4 { margin: 0 0 6px; font-size: 15px; }
+.vs .col p { font-size: 13px; }
+.vs .col p:last-child { margin-bottom: 0; }
+.tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; }
+.footer {
+  margin-top: 46px; padding: 30px 0 40px; border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 12.5px; line-height: 1.8;
+}
+.footer b { color: var(--ink-2); }
+.footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; }
+
+/* ---------- reveal ---------- */
+.reveal { opacity: 0; transform: translateY(14px); transition: opacity .55s ease, transform .55s ease; }
+.reveal.in { opacity: 1; transform: none; }
+
+/* ---------- responsive ---------- */
+@media (max-width: 1180px) {
+  .wrap { width: min(100% - 44px, 980px); }
+}
+@media (max-width: 900px) {
+  .sidebar {
+    position: sticky; inset: auto; width: 100%;
+    padding: 12px 14px; border-right: 0; border-bottom: 1px solid rgba(255,255,255,.1);
+  }
+  .brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding-bottom: 10px; }
+  .brand .meta { display: none; }
+  .nav-title { display: none; }
+  .side-nav { flex-direction: row; overflow-x: auto; gap: 4px; padding-bottom: 4px; }
+  .side-nav a { grid-template-columns: auto; white-space: nowrap; }
+  .side-nav a .n { display: none; }
+  .side-note { display: none; }
+  main { margin-left: 0; }
+  .hero { min-height: auto; padding-top: 42px; }
+  .grid-3, .grid-4 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .split, .vs { grid-template-columns: 1fr; }
+  .vs .mid { padding: 4px 0; }
+  .readout, .readout.c4 { grid-template-columns: 1fr; }
+  .section-head { gap: 10px; }
+  .section-no { min-width: 38px; font-size: 12px; }
+  .figure, .wave { margin-left: -4px; margin-right: -4px; padding: 9px; }
+  .dev { grid-template-columns: 82px 1fr; }
+  .dev .mini { grid-column: 2; }
+}
+@media (max-width: 560px) {
+  .wrap { width: calc(100% - 28px); }
+  .hero-stats, .grid-4 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  .code-head { font-size: 10px; }
+  pre { font-size: 11.6px; }
+  .bit { font-size: 9.5px; padding: 4px 1px; }
+  .bit .lb { font-size: 8px; }
+  .bit .dv { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .reveal { opacity: 1; transform: none; }
+  * { transition: none !important; }
+}
+
+/* ---------- print / PDF ---------- */
+@media print {
+  :root { --sidebar: 0px; }
+  body { background: #fff; font-size: 10.5pt; }
+  .sidebar, .progress, .hero-wave, .ctl-row, .play-note, .btn, .seg, .frame-play { display: none !important; }
+  .sim-body { grid-template-columns: 1fr; }
+  main { margin-left: 0; }
+  .wrap { width: 100%; }
+  .hero { min-height: auto; padding: 0 0 12mm; border-bottom: 0; page-break-after: always; }
+  .hero-stats { grid-template-columns: repeat(4, 1fr); }
+  section { padding: 8mm 0 4mm; page-break-inside: avoid; }
+  .figure, .wave, .card, .code-card, .table-wrap, .analogy, .callout, .stepbox, .sim, details.ex { box-shadow: none; page-break-inside: avoid; }
+  details.ex .ans { padding-left: 16px; }
+  .fig-scroll { overflow: visible !important; }
+  .table-wrap { overflow: visible !important; }
+  .code-card { background: #fff; border-color: #ccc; }
+  pre { color: #111; background: #fff; font-size: 8.6pt; }
+  pre .k { color: #0b5d57; } pre .t { color: #8a6a1f; } pre .s { color: #14532d; }
+  pre .c { color: #6b7280; } pre .n { color: #7f1d1d; }
+  .code-head { color: #444; background: #f2f2f2; font-size: 8pt; }
+  .code-head .dots { display: none; }
+  .reveal { opacity: 1 !important; transform: none !important; }
+  .bit.dim { opacity: 1 !important; }
+  .fcell.done { opacity: 1 !important; }
+  .footer { page-break-before: avoid; }
+  a { color: inherit; text-decoration: none; }
+}
+
+/* ---------- figures ---------- */
+.figure {
+  margin: 20px 0; padding: 14px 15px 8px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: rgba(255,253,248,.9); box-shadow: var(--shadow-sm);
+}
+.figure.flush { padding: 0; overflow: hidden; }
+.fig-scroll { width: 100%; }
+.figure svg, .wave svg { display: block; width: 100%; height: auto; }
+.figure figcaption, .wave figcaption {
+  margin: 8px -4px 2px; padding: 8px 6px 2px;
+  border-top: 1px dashed rgba(199,189,169,.7);
+  color: var(--muted); font-size: 12.5px; line-height: 1.7;
+}
+.figure figcaption b, .wave figcaption b { color: var(--ink-2); }
+
+/* ---------- waveform block ---------- */
+.wave {
+  position: relative;
+  margin: 20px 0; padding: 14px 16px 10px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: rgba(255,253,248,.94); box-shadow: var(--shadow-sm);
+}
+.wave-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.wave-head b { font-size: 13.5px; }
+.wave-head .spacer { flex: 1; }
+.wlegend { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 2px; color: var(--muted); font-size: 11px; }
+.wlegend span { display: inline-flex; align-items: center; gap: 5px; }
+.wlegend i { width: 16px; height: 0; border-top-width: 3px; border-top-style: solid; border-radius: 2px; }
+.wlegend i.m { border-color: var(--teal); }
+.wlegend i.s { border-color: var(--orange); }
+.wlegend i.x { border-color: var(--line-2); border-top-style: dashed; }
+.wlegend i.sep { border-color: #c0564a; border-top-style: dashed; border-top-width: 2px; }
+.wlegend i.read { width: 14px; height: 11px; border: 0; background: rgba(15,118,110,.14); }
+.wlegend i.write { width: 14px; height: 11px; border: 0; background: rgba(180,83,9,.13); }
+
+/* ---------- bit strip ---------- */
+.bitstrip { display: flex; gap: 3px; margin: 8px 0 4px; }
+.bit {
+  flex: 1 1 0; min-width: 0; padding: 5px 2px 4px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: #fff; text-align: center;
+  font-family: "Cascadia Code", Consolas, monospace; font-size: 11.5px; color: var(--ink-2);
+  transition: opacity .18s, box-shadow .18s, border-color .18s, background .18s;
+}
+.bit .lb { display: block; color: var(--muted); font-size: 9.5px; letter-spacing: .02em; }
+.bit .dv { display: block; margin-top: 1px; color: var(--muted); font-size: 9px; }
+.bit.m { border-color: rgba(15,118,110,.4); background: var(--teal-soft); }
+.bit.s { border-color: rgba(180,83,9,.4); background: var(--orange-soft); }
+.bit.ctl { border-color: rgba(109,40,217,.4); background: var(--purple-soft); }
+.bit.ack { border-color: rgba(180,35,24,.4); background: var(--red-soft); }
+.bit.cur { box-shadow: 0 0 0 3px rgba(22,33,30,.1); border-color: var(--ink); }
+.bit.done { opacity: .42; }
+.bit.dim { opacity: .3; }
+
+/* ---------- driver chip ---------- */
+.drv {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 7px; border-radius: 99px;
+  font-size: 10px; font-weight: 800; letter-spacing: .04em;
+  border: 1px solid transparent;
+  font-family: "Cascadia Code", Consolas, monospace;
+}
+.drv.m { background: var(--teal-soft); color: var(--teal-2); border-color: rgba(15,118,110,.24); }
+.drv.s { background: var(--orange-soft); color: #8f3b06; border-color: rgba(180,83,9,.24); }
+.drv.bus { background: var(--paper-2); color: var(--muted); border-color: var(--line-2); }
+.drv.hz { background: #fff; color: var(--muted); border-style: dashed; border-color: var(--line-2); }
+
+/* ---------- controls ---------- */
+.ctl-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 4px; }
+.btn {
+  padding: 7px 14px; border: 1px solid var(--teal); border-radius: 10px;
+  background: var(--teal); color: #fff;
+  font-family: inherit; font-size: 12.5px; font-weight: 700; letter-spacing: .02em;
+  cursor: pointer; transition: background .16s, transform .16s;
+}
+.btn:hover { background: var(--teal-2); transform: translateY(-1px); }
+.btn.ghost { background: transparent; color: var(--teal-2); }
+.btn.ghost:hover { background: var(--teal-soft); }
+.btn.orange { background: var(--orange); border-color: var(--orange); }
+.btn.orange:hover { background: #8f3b06; }
+.btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 11px; background: rgba(236,229,215,.5); }
+.seg button {
+  padding: 6px 11px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--muted);
+  font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
+  transition: background .16s, color .16s;
+}
+.seg button.active { background: var(--card); color: var(--ink); box-shadow: 0 2px 8px rgba(22,33,30,.08); }
+.play-note { color: var(--muted); font-size: 11.5px; }
+.note-line {
+  min-height: 44px; margin: 10px 0 2px; padding: 10px 13px;
+  border-left: 3px solid var(--teal); border-radius: 0 10px 10px 0;
+  background: rgba(15,118,110,.06);
+  color: var(--ink-2); font-size: 13px; line-height: 1.7;
+}
+.note-line b { color: var(--teal-2); }
+
+/* ---------- readout ---------- */
+.readout { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin: 10px 0 14px; }
+.readout.c2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.readout.c4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
+.readout div { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,253,248,.85); }
+.readout .k { display: block; color: var(--muted); font-size: 10.5px; letter-spacing: .06em; }
+.readout .v { display: block; margin-top: 2px; font-family: "Cascadia Code", Consolas, monospace; font-size: 16px; font-weight: 700; color: var(--teal-2); }
+.readout .v.warn { color: var(--red); }
+.readout .v.ok { color: #14532d; }
+
+/* ---------- state boxes ---------- */
+.state-row { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; margin: 8px 0 12px; }
+.state-box {
+  padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: #fff; color: var(--muted); font-size: 11px; text-align: center;
+  transition: border-color .18s, background .18s, box-shadow .18s;
+}
+.state-box b { display: block; color: var(--ink-2); font-family: "Cascadia Code", Consolas, monospace; font-size: 11.5px; }
+.state-box.active { border-color: var(--teal); background: var(--teal-soft); color: var(--teal-2); box-shadow: 0 0 0 3px rgba(15,118,110,.08); }
+.state-box.active b { color: var(--teal-2); }
+
+/* ---------- toggle switches ---------- */
+.switches { display: grid; gap: 8px; margin: 12px 0; }
+.sw {
+  display: grid; grid-template-columns: 96px 1fr auto; gap: 10px; align-items: center;
+  padding: 10px 13px; border: 1px solid var(--line); border-radius: 11px; background: #fff;
+}
+.sw .who { font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
+.sw .hint { color: var(--muted); font-size: 11.5px; }
+.sw button {
+  min-width: 92px; padding: 6px 10px; border: 1px solid var(--line-2); border-radius: 99px;
+  background: var(--paper-2); color: var(--muted);
+  font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; font-weight: 700; cursor: pointer;
+  transition: background .16s, color .16s, border-color .16s;
+}
+.sw button.low { background: var(--red-soft); color: var(--red); border-color: rgba(180,35,24,.35); }
+.sw button.hz { background: var(--teal-soft); color: var(--teal-2); border-color: rgba(15,118,110,.3); }
+
+/* ---------- big quote / ladder ---------- */
+.big-quote {
+  margin: 24px 0; padding: 22px 26px;
+  border-left: 4px solid var(--teal); border-radius: 0 16px 16px 0;
+  background: linear-gradient(100deg, rgba(216,239,233,.55), rgba(255,253,248,.85));
+  font-family: "Iowan Old Style", "Palatino Linotype", "Songti SC", serif;
+  font-size: 20px; line-height: 1.65; letter-spacing: -.01em;
+}
+.big-quote b { color: var(--teal-2); }
+.big-quote .src { display: block; margin-top: 8px; font-family: inherit; font-size: 12px; color: var(--muted); letter-spacing: .04em; }
+.ladder { display: grid; gap: 10px; margin: 20px 0; }
+.rung {
+  display: grid; grid-template-columns: 88px 1fr 240px; gap: 14px; align-items: center;
+  padding: 13px 16px; border: 1px solid var(--line); border-radius: 13px;
+  background: rgba(255,253,248,.88);
+}
+.rung .lvl { font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; font-weight: 700; color: var(--teal); letter-spacing: .06em; }
+.rung .what b { display: block; font-size: 14.5px; }
+.rung .what span { color: var(--muted); font-size: 12.5px; }
+.rung .why { color: var(--muted); font-size: 12px; text-align: right; line-height: 1.6; }
+.rung.hot { border-color: rgba(180,83,9,.35); background: linear-gradient(90deg, rgba(255,234,216,.65), rgba(255,253,248,.86)); }
+.rung.next { border-style: dashed; opacity: .72; }
+
+/* ---------- interactive simulator shell ---------- */
+.sim {
+  margin: 22px 0;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: rgba(255,253,248,.95); box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.sim-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(216,239,233,.55), rgba(255,253,248,.4));
+}
+.sim-head b { font-size: 14.5px; letter-spacing: .02em; }
+.sim-head .spacer { flex: 1; }
+.sim-body {
+  display: grid; grid-template-columns: minmax(0,1.05fr) minmax(0,1fr);
+  gap: 18px; padding: 16px 16px 18px;
+}
+.sim-left, .sim-right { min-width: 0; }
+.sim h4 {
+  margin: 0 0 8px; font-size: 12px; font-weight: 800;
+  letter-spacing: .14em; color: var(--muted);
+}
+.sim .readout, .sim .note-line, .sim .bitstrip { margin-left: 0; margin-right: 0; }
+.frame-play { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.wave-compact {
+  position: relative; margin: 12px 0; padding: 10px 11px 8px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: rgba(255,255,255,.62);
+}
+.wave-compact svg { display: block; width: 100%; height: auto; }
+.wave-compact .wlegend { display: none; }
+.wave-compact figcaption { display: none; }
+
+/* ---------- 自测题（可折叠） ---------- */
+details.ex {
+  margin: 12px 0; padding: 0;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: rgba(255,253,248,.92); box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+details.ex summary {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 13px 16px; cursor: pointer; list-style: none;
+  font-size: 14.5px; font-weight: 700; color: var(--ink);
+  transition: background .16s;
+}
+details.ex summary::-webkit-details-marker { display: none; }
+details.ex summary:hover { background: rgba(216,239,233,.4); }
+details.ex[open] summary { border-bottom: 1px dashed var(--line); background: rgba(216,239,233,.32); }
+details.ex .qno {
+  flex: 0 0 auto; width: 22px; height: 22px; border-radius: 7px;
+  background: var(--teal); color: #fff;
+  font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; font-weight: 700;
+  display: grid; place-items: center; margin-top: 1px;
+}
+details.ex .ans { padding: 12px 16px 14px 48px; }
+details.ex .ans p { margin: 4px 0; font-size: 13.5px; line-height: 1.78; }
+@media (max-width: 1180px) {
+  .sim-body { grid-template-columns: 1fr; }
+}
+
+/* ---------- svg text classes ---------- */
+.svg-card { fill: #fffdf8; stroke: #d9d1c1; stroke-width: 1.2; }
+.svg-panel { fill: #f8f4eb; stroke: #ddd5c6; stroke-width: 1; }
+.svg-ink { fill: #16211e; }
+.svg-muted { fill: #64716b; }
+.svg-teal { fill: #0f766e; }
+.svg-blue { fill: #1d4ed8; }
+.svg-orange { fill: #b45309; }
+.svg-red { fill: #b42318; }
+.svg-purple { fill: #6d28d9; }
+.svg-white { fill: #fff; }
+.svg-line { stroke: #b9ad99; stroke-width: 1.2; fill: none; }
+.svg-line-teal { stroke: #0f766e; stroke-width: 2; fill: none; }
+.svg-line-orange { stroke: #b45309; stroke-width: 2; fill: none; }
+.svg-dash { stroke: #b9ad99; stroke-width: 1; stroke-dasharray: 4 5; fill: none; }
+.svg-text { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+.svg-mono { font-family: "Cascadia Code", Consolas, monospace; }
+
+@media (max-width: 900px) {
+  .readout, .readout.c4 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .rung { grid-template-columns: 74px 1fr; }
+  .rung .why { grid-column: 2; text-align: left; }
+  .sw { grid-template-columns: 84px 1fr; }
+  .sw button { grid-column: 2; justify-self: start; }
+}
+@media (max-width: 560px) {
+  .readout, .readout.c2, .readout.c4 { grid-template-columns: 1fr; }
+  .state-row { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<div class="progress" id="progress"></div>
+
+<aside class="sidebar">
+  <div class="brand">
+    <span class="en">IIC / I2C</span>
+    <span class="cn">两 根 线 的 总 线</span>
+    <span class="meta">图解复盘 · 单文件离线可读</span>
+  </div>
+
+  <div class="nav-title">课程地图</div>
+  <nav class="side-nav">
+    <a href="#map"><span class="n">00</span><span>先看结论 &amp; 9 个必答题</span></a>
+    <a href="#bus"><span class="n">01</span><span>两根线 · 开漏 + 上拉</span></a>
+    <a href="#and"><span class="n">02</span><span>线与特性</span></a>
+    <a href="#cond"><span class="n">03</span><span>起始 / 终止 / 重复起始</span></a>
+    <a href="#valid"><span class="n">04</span><span>低放数据 · 高读数据</span></a>
+    <a href="#byte"><span class="n">05</span><span>发送字节 vs 接收字节</span></a>
+    <a href="#ack"><span class="n">06</span><span>应答位：谁应答给谁</span></a>
+    <a href="#addr"><span class="n">07</span><span>从机地址（7 位为主）</span></a>
+    <a href="#conflict"><span class="n">08</span><span>同型号如何不撞地址</span></a>
+    <a href="#frame"><span class="n">09</span><span>完整波形：读 / 写一次</span></a>
+    <a href="#vs-uart"><span class="n">10</span><span>I2C vs UART</span></a>
+    <a href="#stretch"><span class="n">11</span><span>时钟拉伸 · 总线仲裁</span></a>
+    <a href="#debug"><span class="n">12</span><span>排错清单</span></a>
+    <a href="#cheat"><span class="n">13</span><span>速查 &amp; 练习</span></a>
+  </nav>
+
+  <div class="side-note">
+    <b>怎么用这一篇</b><br>
+    协议层 00–11 + 排错（12）+ 速查（13）。每一节都是同一顺序：<b>一句话规则 → 波形 → 代码</b>，看波形看不懂时再回来读那条规则。<br><br>
+    本篇只讲协议。具体实现（软件模拟 / 硬件外设 / MPU6050 驱动）在同一个文件夹里的 <a href="02-I2C实现图解.html">《02 · I2C 实现图解》</a>。
+  </div>
+</aside>
+
+<main>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <div class="eyebrow">STM32 · I2C 协议 · 复盘手册</div>
+    <h1>两根线，<br><span class="accent">怎么撑起一整条总线</span></h1>
+    <p class="sub"><b>SCL 是主机主导的同步时钟</b>，<b>SDA 是一根分时双向的数据线</b>；主机和从机的引脚都是<b>开漏输出 + 弱上拉</b>，所以线上只有"拉低"这一种主动动作 —— 这就是<b>线与</b>。这份教程把每一条规则都画成波形，再按"能自己推出来"的顺序排开。</p>
+    <p class="byline">协议口径 <code>NXP UM10204</code> + <code>STM32F407 RM0090</code> · 示例器件 AT24C02 / SSD1306 · 波形由数据表渲染，非手绘</p>
+
+    <div class="hero-stats">
+      <div class="stat"><span class="k">线数</span><span class="v">SCL + SDA</span></div>
+      <div class="stat"><span class="k">输出结构</span><span class="v">开漏 + 上拉</span></div>
+      <div class="stat"><span class="k">地址</span><span class="v">7 位 + R/W</span></div>
+      <div class="stat"><span class="k">一帧</span><span class="v">8 位 + ACK</span></div>
+    </div>
+
+    <div class="hero-wave" data-wave="hero"></div>
+  </div>
+</header>
+
+<section id="map">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">00</div>
+      <div class="section-title">
+        <p class="kicker">先看结论</p>
+        <h2>I2C 的全部复杂度，来自一个决定</h2>
+        <p class="lead">只用<b>一根</b>数据线（SDA）传数据，还要让多个设备共用它。这一个决定，逼出了开漏输出、上拉电阻、线与、应答位、从机地址、时钟拉伸、总线仲裁——它们不是七条独立规则，而是同一个约束的七种必然结果。</p>
+      </div>
+    </div>
+
+    <div class="big-quote">
+      <b>一句话记住 I2C：</b>时钟永远是主机给的，数据永远是"谁发谁拉低"，<b>总线电平永远是所有驱动器的逻辑与</b>。
+      <span class="src">把这三句背下来，后面每一张波形图都能自己推出来。</span>
+    </div>
+
+    <h3>先看一帧完整的：后面每一节都在拆它</h3>
+    <p>下面这一帧是"读一个寄存器"的完整交易，协议层要认的东西全在里面。先不求背下顺序，只要求能指出<b>每一段是谁在说话</b>：</p>
+
+    <div class="wave" data-wave="overview-frame"></div>
+
+    <div class="table-wrap">
+      <table class="compact">
+        <thead><tr><th>这一帧里的东西</th><th>一句话</th><th>拆到哪一节</th></tr></thead>
+        <tbody>
+          <tr><td>两根线、开漏、上拉</td><td>只能拉低，高电平靠上拉"借"来</td><td><a href="#bus">01</a></td></tr>
+          <tr><td>线与</td><td>有人拉低就是低；应答就是靠它表达</td><td><a href="#and">02</a></td></tr>
+          <tr><td>S / Sr / P</td><td>SCL 为高时 SDA 的两次跳变 = 帧的边界</td><td><a href="#cond">03</a></td></tr>
+          <tr><td>低半周放数据、高半周采样</td><td>SCL 为高期间数据必须稳住</td><td><a href="#valid">04</a></td></tr>
+          <tr><td>8 位数据、MSB 先发（B7 → B0）</td><td>高位在左，重复八次凑成一个字节</td><td><a href="#byte">05</a></td></tr>
+          <tr><td>第 9 个时钟的应答</td><td>永远由当前的接收方拉低（或释放）</td><td><a href="#ack">06</a></td></tr>
+          <tr><td>7 位地址 + 1 位方向</td><td>上线的是一个 8 位字节，不是 7 位</td><td><a href="#addr">07</a></td></tr>
+          <tr><td>第二个字节 = 寄存器地址</td><td>这是器件自己定的规则，不是 I2C 规范</td><td><a href="#frame">09</a></td></tr>
+          <tr><td>UART 的对照</td><td>两根线独占、推挽、LSB 先发、没有应答</td><td><a href="#vs-uart">10</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>9 个必须答得上来的问题</h3>
+    <p>按"答不上来就会卡住"的顺序排的。每一问都指向一节，点进去看波形：</p>
+
+    <div class="qa">
+      <a href="#vs-uart"><span class="qn">Q1</span><span>同样是两根线，为什么 I2C 能挂十几个设备，UART 只能一对一</span><span class="goto">→ 10</span></a>
+      <a href="#byte"><span class="qn">Q2</span><span>发送一个字节和接收一个字节，SCL 长得一样，SDA 到底差在哪</span><span class="goto">→ 05</span></a>
+      <a href="#byte"><span class="qn">Q3</span><span>主机发送和接收都是自己主导的吗——"主导"其实有三层含义</span><span class="goto">→ 05</span></a>
+      <a href="#ack"><span class="qn">Q4</span><span>发送应答与接收应答，第 9 个时钟到底是谁在拉 SDA</span><span class="goto">→ 06</span></a>
+      <a href="#addr"><span class="qn">Q5</span><span>为什么从机地址主要是 7 位，第 8 位去哪了</span><span class="goto">→ 07</span></a>
+      <a href="#conflict"><span class="qn">Q6</span><span>同型号芯片怎么保证地址不重复——AD0 只有 2 个值，要挂 8 片怎么办</span><span class="goto">→ 08</span></a>
+      <a href="#and"><span class="qn">Q7</span><span>线与在 SDA 里怎么用，"从机应答"具体体现在哪</span><span class="goto">→ 02</span></a>
+      <a href="#frame"><span class="qn">Q8</span><span>完整波形长什么样——写一个寄存器、读一个寄存器、读不到应答</span><span class="goto">→ 09</span></a>
+      <a href="#frame"><span class="qn">Q9</span><span>第二个字节为什么不是数据，而是寄存器地址</span><span class="goto">→ 09</span></a>
+    </div>
+
+    <h3>这份教程怎么读</h3>
+    <div class="grid grid-3">
+      <div class="card teal">
+        <span class="tag teal">00 – 04</span>
+        <h4>先把"线"讲清楚</h4>
+        <p>输出结构、线与、起始终止、数据有效性。这四节是地基，后面全是推论：<b>弱上拉 / 强下拉</b>、<b>SCL 高期间 SDA 不能变</b>——这两句就是这一段的结论。</p>
+      </div>
+      <div class="card orange">
+        <span class="tag orange">05 – 09</span>
+        <h4>把波形一张张画出来</h4>
+        <p>发送/接收字节、应答、地址、完整读写帧。Q2–Q9 全落在这里，每节都有能播、能点的图。</p>
+      </div>
+      <div class="card blue">
+        <span class="tag blue">10 – 13</span>
+        <h4>对比、进阶与排错</h4>
+        <p>UART 对比（Q1）、时钟拉伸与仲裁、排错清单、速查表。板子读不到时先翻 <a href="#debug">12 节</a>，再回头读协议。</p>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <span class="ct">维护约定</span>
+      <p>全篇波形都由 <code>WAVES</code> 数据表生成，不是手工画的 SVG：加一张图只要在 <code>&lt;script&gt;</code> 里加一条 slot 列表，正文一行都不用改。</p>
+      <p>本篇只写协议层，不写具体芯片：<b>寄存器地图、初始化序列、burst 读、数据换算</b>这些是器件手册的内容，等你的笔记整理好再单独成篇，免得两篇互相挤占。</p>
+    </div>
+  </div>
+</section>
+
+<section id="bus">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">01</div>
+      <div class="section-title">
+        <p class="kicker">硬件层</p>
+        <h2>两根线，怎么撑起一整条总线</h2>
+        <p class="lead">硬件层只有四个关键词：<b>SCL 时钟总线</b>、<b>SDA 数据线</b>、<b>弱上拉</b>、<b>开漏输出</b>。注意"开漏"说的不只是 SDA —— <b>主机的 SCL 引脚同样是开漏输出</b>，从机更是。这一节把这四个词逐个拆开，顺带把"主机为什么也不能推挽"讲透。</p>
+      </div>
+    </div>
+
+    <h3>先看拓扑：谁挂在线上，谁负责拉高</h3>
+    <p>总线拓扑只有一句话：所有设备的 SCL 并在一起、SDA 并在一起，两根线各挂一颗上拉电阻到 VDD。下面这张图把"谁驱动哪根线、谁负责把线拉高"标清楚：</p>
+
+    <figure class="figure flush">
+      <svg viewBox="0 0 1120 400" role="img" aria-label="I2C 总线拓扑：主机、上拉电阻、SCL/SDA 总线、三个从机">
+        <rect x="0" y="0" width="1120" height="400" class="svg-panel" rx="10"/>
+        <text x="560" y="30" class="svg-ink" font-size="15" text-anchor="middle" font-weight="700">一主多从：两根线挂满整条总线，靠"地址"区分设备</text>
+
+        <line x1="250" y1="70" x2="1060" y2="70" stroke="#8a6a1f" stroke-width="2.5"/>
+        <text x="1054" y="62" text-anchor="end" class="svg-muted" font-size="11" font-weight="700">+VDD (3.3 / 5V)</text>
+
+        <rect x="316" y="96" width="18" height="52" rx="4" fill="#fff" stroke="#8a6a1f" stroke-width="2"/>
+        <line x1="325" y1="70" x2="325" y2="96" stroke="#8a6a1f" stroke-width="2"/>
+        <line x1="325" y1="148" x2="325" y2="176" stroke="#0f766e" stroke-width="2.5"/>
+        <text x="325" y="190" class="svg-muted" font-size="10.5" text-anchor="middle" font-weight="700">R 4.7k</text>
+
+        <rect x="396" y="96" width="18" height="52" rx="4" fill="#fff" stroke="#8a6a1f" stroke-width="2"/>
+        <line x1="405" y1="70" x2="405" y2="96" stroke="#8a6a1f" stroke-width="2"/>
+        <line x1="405" y1="148" x2="405" y2="236" stroke="#b45309" stroke-width="2.5"/>
+        <text x="440" y="126" class="svg-muted" font-size="10.5" font-weight="700">弱上拉</text>
+
+        <line x1="250" y1="176" x2="1060" y2="176" stroke="#0f766e" stroke-width="3"/>
+        <text x="242" y="168" class="svg-teal" font-size="13" text-anchor="end" font-weight="700">SCL</text>
+        <line x1="250" y1="236" x2="1060" y2="236" stroke="#b45309" stroke-width="3"/>
+        <text x="242" y="228" class="svg-orange" font-size="13" text-anchor="end" font-weight="700">SDA</text>
+
+        <rect x="60" y="150" width="150" height="110" rx="14" class="svg-card"/>
+        <text x="135" y="182" class="svg-ink" font-size="16" text-anchor="middle" font-weight="700">MCU</text>
+        <text x="135" y="204" class="svg-teal" font-size="11.5" text-anchor="middle" font-weight="700">主机 Master</text>
+        <text x="135" y="226" class="svg-muted" font-size="10.5" text-anchor="middle">产生 SCL · 发起传输</text>
+        <line x1="210" y1="176" x2="250" y2="176" stroke="#0f766e" stroke-width="3"/>
+        <path d="M210 236 H250" stroke="#b45309" stroke-width="3"/>
+
+        <g>
+          <rect x="520" y="286" width="130" height="76" rx="12" class="svg-card"/>
+          <text x="585" y="316" class="svg-ink" font-size="13" text-anchor="middle" font-weight="700">MPU6050</text>
+          <text x="585" y="336" class="svg-muted" font-size="10.5" text-anchor="middle">从机 1 · 0x68（7 位）</text>
+          <line x1="560" y1="286" x2="560" y2="176" stroke="#0f766e" stroke-width="2"/>
+          <line x1="610" y1="286" x2="610" y2="236" stroke="#b45309" stroke-width="2"/>
+        </g>
+        <g>
+          <rect x="700" y="286" width="130" height="76" rx="12" class="svg-card"/>
+          <text x="765" y="316" class="svg-ink" font-size="13" text-anchor="middle" font-weight="700">AT24C02</text>
+          <text x="765" y="336" class="svg-muted" font-size="10.5" text-anchor="middle">从机 2 · 0x50（7 位）</text>
+          <line x1="740" y1="286" x2="740" y2="176" stroke="#0f766e" stroke-width="2"/>
+          <line x1="790" y1="286" x2="790" y2="236" stroke="#b45309" stroke-width="2"/>
+        </g>
+        <g>
+          <rect x="880" y="286" width="130" height="76" rx="12" class="svg-card"/>
+          <text x="945" y="316" class="svg-ink" font-size="13" text-anchor="middle" font-weight="700">SSD1306</text>
+          <text x="945" y="336" class="svg-muted" font-size="10.5" text-anchor="middle">从机 3 · 0x3C（7 位）</text>
+          <line x1="920" y1="286" x2="920" y2="176" stroke="#0f766e" stroke-width="2"/>
+          <line x1="970" y1="286" x2="970" y2="236" stroke="#b45309" stroke-width="2"/>
+        </g>
+
+        <text x="560" y="384" class="svg-muted" font-size="11" text-anchor="middle">主机和从机的 SCL / SDA 引脚都是开漏：只能把线拉低，不能把线驱动高。高电平由那两颗上拉电阻提供。</text>
+      </svg>
+      <figcaption>上拉电阻可以只放一组（挂在总线任意位置），不必每个设备都放——图里为了讲清楚画了两组，实际上一颗 SCL、一颗 SDA 就够。<b>注意"开漏"不是从机专属</b>：MCU 的这两个引脚同样是开漏，只是它主导时钟的节拍。</figcaption>
+    </figure>
+
+    <h3>为什么必须是开漏，不能是推挽</h3>
+    <p>这是整份教程最该想通的一步。推挽输出内部是"上管拉高、下管拉低"两个 MOS 轮流导通，它<strong>能主动驱动高电平</strong>。开漏只有下管，<strong>只能拉低，或者放手</strong>。先看两个引脚内部到底差在哪：</p>
+
+    <figure class="figure flush">
+      <svg viewBox="0 0 1120 410" role="img" aria-label="推挽输出与开漏输出的引脚内部结构对比">
+        <rect x="0" y="0" width="1120" height="410" class="svg-panel" rx="10"/>
+
+        <rect x="24" y="46" width="520" height="348" rx="12" fill="#fdf6f5" stroke="#e7c4bf" stroke-width="1.2"/>
+        <text x="52" y="76" fill="#b42318" font-size="14" font-weight="700" class="svg-text">推挽 Push-Pull：上管能把线主动顶高</text>
+
+        <line x1="120" y1="112" x2="300" y2="112" stroke="#8a6a1f" stroke-width="2"/>
+        <text x="306" y="116" class="svg-muted" font-size="10.5" font-weight="700">VDD</text>
+        <line x1="150" y1="112" x2="150" y2="126" stroke="#8a6a1f" stroke-width="2"/>
+        <rect x="150" y="126" width="104" height="34" rx="5" fill="#fff" stroke="#b42318" stroke-width="1.6"/>
+        <text x="202" y="148" text-anchor="middle" fill="#b42318" font-size="11" class="svg-mono">P-MOS 上管</text>
+        <line x1="150" y1="160" x2="150" y2="200" stroke="#b42318" stroke-width="2"/>
+        <line x1="150" y1="200" x2="150" y2="216" stroke="#b42318" stroke-width="2"/>
+        <line x1="150" y1="200" x2="368" y2="200" stroke="#b42318" stroke-width="2.4"/>
+        <circle cx="150" cy="200" r="3.4" fill="#b42318"/>
+        <text x="376" y="204" fill="#b42318" font-size="11" font-weight="700" class="svg-text">引脚 → 总线</text>
+        <rect x="150" y="216" width="104" height="34" rx="5" fill="#fff" stroke="#b42318" stroke-width="1.6"/>
+        <text x="202" y="238" text-anchor="middle" fill="#b42318" font-size="11" class="svg-mono">N-MOS 下管</text>
+        <line x1="150" y1="250" x2="150" y2="296" stroke="#16211e" stroke-width="2"/>
+        <line x1="126" y1="296" x2="174" y2="296" stroke="#16211e" stroke-width="2.4"/>
+        <line x1="133" y1="304" x2="167" y2="304" stroke="#16211e" stroke-width="2"/>
+        <line x1="140" y1="312" x2="160" y2="312" stroke="#16211e" stroke-width="2"/>
+        <text x="184" y="300" class="svg-muted" font-size="10.5">GND</text>
+
+        <text x="284" y="336" text-anchor="middle" class="svg-ink" font-size="11.5">写 0 → 下管通 → 线到 GND</text>
+        <text x="284" y="358" text-anchor="middle" class="svg-ink" font-size="11.5">写 1 → 上管通 → 线被硬顶到 VDD（强高）</text>
+        <text x="284" y="384" text-anchor="middle" fill="#b42318" font-size="12" font-weight="700">两台设备同时驱动 = VDD 直通 GND</text>
+
+        <rect x="576" y="46" width="520" height="348" rx="12" fill="#f3faf8" stroke="#bfe0d8" stroke-width="1.2"/>
+        <text x="604" y="76" fill="#0f766e" font-size="14" font-weight="700" class="svg-text">开漏 Open-Drain：上管根本不存在，高靠上拉</text>
+
+        <line x1="672" y1="112" x2="852" y2="112" stroke="#8a6a1f" stroke-width="2"/>
+        <text x="858" y="116" class="svg-muted" font-size="10.5" font-weight="700">VDD</text>
+        <line x1="702" y1="112" x2="702" y2="126" stroke="#8a6a1f" stroke-width="2"/>
+        <rect x="678" y="126" width="48" height="44" rx="5" fill="#fff" stroke="#8a6a1f" stroke-width="1.6"/>
+        <text x="702" y="153" text-anchor="middle" fill="#8a6a1f" font-size="11" font-weight="700" class="svg-mono">R</text>
+        <text x="738" y="152" class="svg-muted" font-size="10.5">4.7 kΩ（在板子上，不在芯片里）</text>
+        <line x1="702" y1="170" x2="702" y2="200" stroke="#0f766e" stroke-width="2"/>
+        <line x1="702" y1="200" x2="702" y2="216" stroke="#0f766e" stroke-width="2"/>
+        <line x1="702" y1="200" x2="920" y2="200" stroke="#0f766e" stroke-width="2.4"/>
+        <circle cx="702" cy="200" r="3.4" fill="#0f766e"/>
+        <text x="928" y="204" fill="#0f766e" font-size="11" font-weight="700" class="svg-text">引脚 → 总线</text>
+        <rect x="650" y="216" width="104" height="34" rx="5" fill="#fff" stroke="#0f766e" stroke-width="1.6"/>
+        <text x="702" y="238" text-anchor="middle" fill="#0f766e" font-size="11" class="svg-mono">N-MOS 唯一的下管</text>
+        <line x1="702" y1="250" x2="702" y2="296" stroke="#16211e" stroke-width="2"/>
+        <line x1="678" y1="296" x2="726" y2="296" stroke="#16211e" stroke-width="2.4"/>
+        <line x1="685" y1="304" x2="719" y2="304" stroke="#16211e" stroke-width="2"/>
+        <line x1="692" y1="312" x2="712" y2="312" stroke="#16211e" stroke-width="2"/>
+        <text x="736" y="300" class="svg-muted" font-size="10.5">GND</text>
+
+        <text x="836" y="336" text-anchor="middle" class="svg-ink" font-size="11.5">写 0 → 下管通 → 线到 GND（强下拉）</text>
+        <text x="836" y="358" text-anchor="middle" class="svg-ink" font-size="11.5">写 1 → 下管断 → 高阻，线被 R 拉高（弱上拉）</text>
+        <text x="836" y="384" text-anchor="middle" fill="#0f766e" font-size="12" font-weight="700">谁都不会把线顶高 → 可以并联，才有线与</text>
+      </svg>
+      <figcaption>这张图是"<b>SCL 也是开漏</b>"的物理依据：主机引脚里同样没有上管，写 1 只是"松手"，写 0 才是"拉低"。所以 <b>MODE_OUTPUT_OD</b>（或硬件 I2C 的 <b>AF_OD</b>）必须用在两根线上，不能只给 SDA。</figcaption>
+    </figure>
+
+    <div class="split">
+      <div class="card red">
+        <span class="tag red">如果用推挽</span>
+        <h4>两个设备同时驱动就是短路</h4>
+        <p>A 输出高（上管接通 VDD），B 输出低（下管接通 GND）——电流从 A 的上管直接灌进 B 的下管，形成一条 VDD → GND 的低阻通路。轻则电平不确定、通信全错，重则烧 IO 口。</p>
+        <p class="small muted">而且总线上有十几个设备，你无法保证任何时刻只有一个在驱动。</p>
+      </div>
+      <div class="card teal">
+        <span class="tag teal">开漏 + 上拉</span>
+        <h4>任何设备都可以随时"放手"</h4>
+        <p>开漏只有两种动作：<strong>拉低</strong>（下管导通）或<strong>释放</strong>（下管关断，呈高阻）。没有设备能驱动高，所以永远不会出现"我驱高你驱低"的对撞——最坏情况只是大家都释放，线被上拉电阻慢慢拉高。</p>
+        <p class="small muted">代价是：高电平是"借来的"，上升沿慢，所以速率受限。</p>
+      </div>
+    </div>
+
+    <div class="analogy">
+      <span class="label">类比</span>
+      <p>把总线想成一根挂在天花板上的绳子，上拉电阻就是那根吊绳的<strong>重力</strong>：绳子自己永远往上飘。每个设备是一只<strong>只往下拉的手</strong>——谁都能拉，谁也拉不赢"没人拉"这个默认状态。有一只手在拉，绳子就在下面；所有手都松开，绳子才回到上面。这就是线与，也是 I2C 能让十几个设备共用一根线的唯一原因。</p>
+    </div>
+
+    <h3>上拉电阻取多大</h3>
+    <p><code>4.7kΩ</code> 是标准模式（100 kHz）最常用的取值。选值的本质是在"上升沿够陡"和"灌电流别太大"之间折中：</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>模式</th><th>速率</th><th>典型上拉</th><th>上升沿要求 t<sub>r</sub></th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>标准模式 SM</td><td>100 kHz</td><td>4.7 kΩ – 10 kΩ</td><td>≤ 1000 ns</td><td>最常见的一档，板载上拉基本都是 4.7k</td></tr>
+          <tr><td>快速模式 FM</td><td>400 kHz</td><td>2.2 kΩ – 4.7 kΩ</td><td>≤ 300 ns</td><td>MPU6050 支持这一档</td></tr>
+          <tr><td>快速模式 Plus</td><td>1 MHz</td><td>≈ 1 kΩ</td><td>≤ 120 ns</td><td>需要特殊开漏引脚</td></tr>
+          <tr><td>高速模式 HM</td><td>3.4 MHz</td><td>有源上拉</td><td>—</td><td>基本只在 SoC 内部用</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">约束条件：总线负载电容 C<sub>b</sub> ≤ 400 pF（超出就要减小电阻或加缓冲器）。上升时间近似 τ ≈ 0.84 × R<sub>p</sub> × C<sub>b</sub>，所以线越长、设备越多，C<sub>b</sub> 越大，R<sub>p</sub> 就得越小。</p>
+
+    <h3>落到代码：GPIO 该怎么配</h3>
+    <p>两种写法以后都会遇到。<b>硬件 I2C</b> 让外设自己产生波形，引脚配成复用开漏 <code>GPIO_MODE_AF_OD</code>；<b>软件模拟 I2C</b>（江科大、普中的例程几乎都是这种）用 GPIO 手敲每一个电平，正好能和波形逐位对上。两条路的共同点只有一个：<b>两根线都是开漏</b>。</p>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">软件模拟 I2C：GPIO 初始化（SCL 与 SDA 都必须是 OD）</span><button class="copy-btn" type="button">复制</button></div>
+<pre><code>/* SCL 和 SDA 都是开漏：主机也不例外。
+ * 开漏只有两种动作 —— 拉低(0) / 释放(1)；高电平由外部 4.7k 上拉提供 */
+GPIO_InitTypeDef g = {0};
+
+g.Pin   = I2C_SCL_PIN;              /* 例如 PB8 */
+g.Mode  = GPIO_MODE_OUTPUT_OD;      /* ★ 开漏输出 —— 不是 PP！ */
+g.Speed = GPIO_SPEED_FREQ_HIGH;
+HAL_GPIO_Init(I2C_SCL_PORT, &amp;g);
+
+g.Pin   = I2C_SDA_PIN;              /* 例如 PB9 */
+g.Mode  = GPIO_MODE_OUTPUT_OD;      /* ★ 同样是开漏 */
+HAL_GPIO_Init(I2C_SDA_PORT, &amp;g);
+
+/* 释放总线：开漏写 1 = 关断下管 = 高阻，线被上拉拉高 */
+HAL_GPIO_WritePin(I2C_SCL_PORT, I2C_SCL_PIN, GPIO_PIN_SET);
+HAL_GPIO_WritePin(I2C_SDA_PORT, I2C_SDA_PIN, GPIO_PIN_SET);
+
+/* 如果换成硬件 I2C，同样是开漏，只是复用给了外设： */
+/* g.Mode = GPIO_MODE_AF_OD;  g.Alternate = GPIO_AF4_I2C1; */</code></pre>
+    </div>
+    <p class="code-note"><b>关键一行</b>是 <code>GPIO_MODE_OUTPUT_OD</code>，而且 <b>SCL 与 SDA 两处都要写</b>。把 SCL 写成 <code>OUTPUT_PP</code>（推挽）在单主机板子上往往也能跑通，所以这个错很容易留下来——直到你接上一颗会拉伸时钟的从机，或者总线上出现第二个主机。</p>
+
+    <div class="callout warn">
+      <span class="ct">结论先说 · 主机的时钟线也是开漏输出</span>
+      <p>不管主机还是从机，<b>SCL 和 SDA 都必须是开漏</b>（GPIO 模拟用 <code>GPIO_MODE_OUTPUT_OD</code>，硬件外设用 <code>GPIO_MODE_AF_OD</code>），高电平一律由上拉电阻提供。主机只是在"谁产生时钟节拍"上占主导，在"怎么驱动这根线"上与从机没有任何区别：同样只能拉低或放手。</p>
+      <p>主机不能推挽，三个理由任意一个都足够：<br>
+      ① <b>总线仲裁</b>：多主机同时发送时，输的一方必须能"发 1 却读回 0"然后退让，推挽会硬把线顶成高，仲裁直接失效；<br>
+      ② <b>时钟拉伸</b>：从机要能把 SCL 按住不放（11 节），主机若推挽就是两个管子对撞，轻则波形塌陷重则伤 IO；<br>
+      ③ <b>规范要求</b>：NXP <i>UM10204</i> 里 SCL 与 SDA 都是开漏结构 + 上拉电阻。</p>
+      <p>那为什么网上大量软件模拟 I2C 把 SCL 配成推挽？因为在"单主机 + 从机永不拉伸"的板子上它确实能跑，上升沿还更陡。这是<b>超出规范的偷懒</b>，不是另一种正确做法：换一颗会拉伸的器件（很多 ADC、EEPROM、传感器都会）就可能在某个字节上死等，接上第二个主机则直接短路。所以本篇一律按开漏写。</p>
+    </div>
+  </div>
+</section>
+
+<section id="and">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">02</div>
+      <div class="section-title">
+        <p class="kicker">Q7</p>
+        <h2>线与：只要有人拉低，整条线就是低</h2>
+        <p class="lead">线与在 SDA 上真正被用到的场景，几乎只有一个，但它是整条总线的命门：<b>应答位。从机在第 9 个时钟期间，用"强下拉"把主机已经释放的 SDA 拉低</b>——这就是"我收到了"。这一节把它拆成真值表、演示器和代码。</p>
+      </div>
+    </div>
+
+    <h3>先把真值表摆出来</h3>
+    <p>把每个设备的动作看成一个输入（释放 = 1，拉低 = 0），总线电平就是它们的<strong>逻辑与</strong>：</p>
+
+    <div class="table-wrap">
+      <table class="compact">
+        <thead><tr><th>主机</th><th>从机 A</th><th>从机 B</th><th>总线 SDA</th><th>发生了什么</th></tr></thead>
+        <tbody>
+          <tr><td>释放</td><td>释放</td><td>释放</td><td><b>高 1</b></td><td>没人拉，上拉电阻赢</td></tr>
+          <tr><td>释放</td><td><b>拉低</b></td><td>释放</td><td><b>低 0</b></td><td>从机 A 发 ACK —— 这就是线与</td></tr>
+          <tr><td><b>拉低</b></td><td>释放</td><td>释放</td><td><b>低 0</b></td><td>主机正在发数据位 0</td></tr>
+          <tr><td><b>拉低</b></td><td><b>拉低</b></td><td>释放</td><td><b>低 0</b></td><td>两个都拉，电平不变，也不会烧</td></tr>
+          <tr><td>释放</td><td>释放</td><td>释放</td><td><b>高 1</b></td><td>NACK：没人应答</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>动手试一下</h3>
+    <p>下面这个演示器就是那条总线的抽象。把任意一路切成"拉低"，看总线电平怎么变——注意<strong>拉低永远赢</strong>，而且多个同时拉低不会冲突：</p>
+
+    <div class="sim">
+      <div class="sim-head">
+        <b>线与总线演示器</b>
+        <span class="tag teal">Q7</span>
+        <span class="spacer"></span>
+        <span class="play-note">点每一路的按钮切换：拉低 / 释放</span>
+      </div>
+      <div class="sim-body">
+        <div class="sim-left">
+          <h4>各路驱动状态</h4>
+          <div class="switches" id="and-switches"></div>
+          <div class="frame-play">
+            <button class="btn ghost" type="button" id="and-all-hz">全部释放</button>
+            <button class="btn ghost orange" type="button" id="and-ack-demo">演示：从机发 ACK</button>
+          </div>
+        </div>
+        <div class="sim-right">
+          <h4>总线结果</h4>
+          <div class="readout">
+            <div><span class="k">SDA 总线电平</span><span class="v" id="and-level">高 (1)</span></div>
+            <div><span class="k">拉低的驱动数</span><span class="v" id="and-low">0</span></div>
+            <div><span class="k">谁在决定电平</span><span class="v" id="and-who" style="font-size:13px">上拉电阻</span></div>
+          </div>
+          <div class="note-line" id="and-note">所有设备都释放，上拉电阻把线拉到高。这就是"1"的来源——它不是谁驱动的，是"没人反对"。</div>
+        </div>
+      </div>
+    </div>
+
+    <h3>线与具体用在哪</h3>
+    <div class="grid grid-2">
+      <div class="card teal">
+        <span class="tag teal">用途 1</span>
+        <h4>应答位 ACK</h4>
+        <p>主机发完 8 位后<strong>主动释放 SDA</strong>，在第 9 个时钟的高电平期间去读。从机收到了就拉低 → 主机读到 0 = ACK；没有这个地址的从机保持沉默 → 主机读到 1 = NACK。</p>
+        <p class="small"><b>这就是"从机应答"的物理形态：第 9 个 SCL 高电平期间，SDA 被从机强下拉。</b></p>
+      </div>
+      <div class="card orange">
+        <span class="tag orange">用途 2</span>
+        <h4>时钟拉伸 clock stretching</h4>
+        <p>从机忙不过来（比如 ADC 还在转换），就在主机把 SCL 释放后<strong>继续把 SCL 拉低</strong>。主机想拉高却发现线还是低，只能等——它每释放一次就再读一次 SCL，直到读到高。</p>
+        <p class="small">SCL 也必须开漏，正是为了这一条。</p>
+      </div>
+      <div class="card blue">
+        <span class="tag blue">用途 3</span>
+        <h4>多主机总线仲裁</h4>
+        <p>两个主机同时发数据。发 1 的那个（释放）如果发现线是 0（别人拉低），就知道<strong>自己输了</strong>，立刻退出、转成从机。因为线与"有 0 就是 0"，仲裁结果天然正确，不丢数据。</p>
+      </div>
+      <div class="card">
+        <span class="tag">用途 4</span>
+        <h4>中断 / 唤醒线</h4>
+        <p>MPU6050 的 <code>INT</code> 引脚、很多传感器的 ALERT 引脚都是开漏，就是为了能<strong>多片并成一根线</strong>（线与）：任何一片拉低，主机就知道"有片子出数据了"，再逐个读状态寄存器分辨是谁。</p>
+      </div>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">读 SDA 判断应答：模拟 I2C 的第 9 个时钟</span><button class="copy-btn" type="button">复制</button></div>
+<pre><code>/* 发完第 8 位后，主机必须"放手"，否则永远读不到从机的 ACK */
+SDA_OUT();                       /* 之前是输出模式，用来驱动数据位 */
+I2C_SCL_LOW();
+SDA_HIGH();                      /* 释放 SDA：开漏写 1 = 高阻，交给上拉 */
+I2C_SCL_HIGH();                  /* 第 9 个时钟上升沿 */
+delay(5);
+
+uint8_t ack = I2C_SDA_READ();    /* 读回的是"线与"结果，不是自己写出去的值 */
+/* ack == 0 → 有从机拉低了 → ACK
+ * ack == 1 → 没人拉     → NACK，通常说明地址错 / 从机没上电 / 总线没上拉 */
+
+I2C_SCL_LOW();
+SDA_OUT();                       /* 恢复成输出，准备发下一位或 STOP */</code></pre>
+    </div>
+    <p class="code-note">注意 <code>SDA_HIGH()</code> 在这里<strong>不是"驱动高"</strong>，而是"释放"。这个语义差别就是线与的全部——写 1 只是松手，读 1 才是"真的没人反对"。</p>
+
+    <div class="callout warn">
+      <span class="ct">最容易踩的坑</span>
+      <p>忘接上拉电阻，或者内部上拉没开。此时"释放"等于悬空，线飘在一个不确定的电平上：波形看着像有，读回来全是乱码，或者永远读到 0。<b>判断依据：示波器上看不到干净的上升沿，上升沿是"斜着慢慢爬"的</b>——那说明上拉在起作用但阻值太大；完全不上升，就是没上拉。</p>
+    </div>
+  </div>
+</section>
+
+<section id="cond">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">03</div>
+      <div class="section-title">
+        <p class="kicker">时序基础</p>
+        <h2>只有 SCL 高电平时的 SDA 跳变才算数</h2>
+        <p class="lead">协议对边界的定义只有两行：<code>起始条件：SCL 高 { SDA 高→低 }</code>、<code>终止条件：SCL 高 { SDA 低→高 }</code>。注意两个都限定在 <b>SCL 高</b>——这不是巧合，是设计。</p>
+      </div>
+    </div>
+
+    <div class="wave" data-wave="start-stop" data-play="0"></div>
+
+    <div class="grid grid-3">
+      <div class="card teal">
+        <h4>起始 START</h4>
+        <p>SCL 已经为高（总线空闲）时，主机把 SDA <strong>从高拉到低</strong>。这是"我要开始说话了"。</p>
+        <p class="small muted">之后 SCL 才被拉低，进入第一个数据位。</p>
+      </div>
+      <div class="card orange">
+        <h4>终止 STOP</h4>
+        <p>SCL 为高时，主机把 SDA <strong>从低拉到高</strong>。这是"我说完了，总线归还"。之后线保持高，回到空闲。</p>
+        <p class="small muted">STOP 之后所有设备都重新回到监听地址状态。</p>
+      </div>
+      <div class="card blue">
+        <h4>重复起始 Sr</h4>
+        <p>不发 STOP，直接再来一次 START。<strong>用途：在一次通信里把方向从"写"翻成"读"</strong>——写寄存器地址之后紧接着读数据，全靠它。</p>
+        <p class="small muted">比 STOP + START 好在：从机不会以为通信结束，也不会释放内部状态机。</p>
+      </div>
+    </div>
+
+    <div class="analogy">
+      <span class="label">为什么这两个跳变不会和数据搞混</span>
+      <p>规则是"SCL 高期间 SDA 不许变"。那么<strong>反过来用</strong>就得到一个绝妙的编码：既然正常情况下 SDA 在 SCL 高时绝对不会变，那就<strong>把"变了"这件事专门留给 START / STOP 当信号灯用</strong>。数据流里永远不会出现这种组合，所以任何设备一眼就能认出边界——不需要额外的线，也不需要约定的波特率。</p>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">模拟 I2C：手敲出 START / STOP</span><button class="copy-btn" type="button">复制</button></div>
+<pre><code>void I2C_Start(void)
+{
+    SDA_HIGH();                  /* 先确保 SDA 在高 —— 起始的前提是"高→低" */
+    SCL_HIGH();
+    IIC_Delay(4);                /* 建立时间 tSU:STA，让 SCL 稳定为高 */
+
+    SDA_LOW();                   /* ★ SCL 仍为高时把 SDA 拉低 = START */
+    IIC_Delay(4);                /* 保持时间 tHD:STA */
+
+    SCL_LOW();                   /* 时钟拉低，准备发第一位 */
+    IIC_Delay(4);
+}
+
+void I2C_Stop(void)
+{
+    SCL_LOW();
+    SDA_LOW();                   /* 先把 SDA 置低 —— 终止的前提是"低→高" */
+    IIC_Delay(4);
+
+    SCL_HIGH();
+    SDA_HIGH();                  /* ★ SCL 为高时把 SDA 拉高 = STOP */
+    IIC_Delay(4);
+}</code></pre>
+    </div>
+    <p class="code-note">对照一下顺序：<strong>Start 是 SDA 先高再低，Stop 是 SDA 先低再高</strong>，两者都必须夹在 SCL 为高的窗口里。少一步 delay，波形上就看不出边界，从机要么不响应、要么把边界当成数据位。</p>
+  </div>
+</section>
+
+<section id="valid">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">04</div>
+      <div class="section-title">
+        <p class="kicker">数据有效性</p>
+        <h2>低电平放数据，高电平读数据</h2>
+        <p class="lead">协议对数据的采样约定同样只有两行：<code>SCL 低 { 发送方把 Data 放上 SDA，高位先行 }</code>、<code>SCL 高 { 接收方读数据，SDA 不许变化 }</code>。这两行决定了下面这张图里每个窗口该干什么。</p>
+      </div>
+    </div>
+
+    <div class="wave" data-wave="bit-window" data-play="0"></div>
+
+    <div class="split">
+      <div class="card orange">
+        <span class="tag orange">SCL 低 · 放数据窗口</span>
+        <h4>唯一允许 SDA 变化的时刻</h4>
+        <p>发送方在这个窗口里把下一位<strong>换上去</strong>。因为接收方此刻不看线，所以线怎么抖都无所谓——只要在下个上升沿之前稳定住。</p>
+        <p class="small">约束：<code>tSU:DAT</code>（建立时间，标准模式 ≥ 250 ns）——数据必须在 SCL 上升沿之前稳定这么久。</p>
+      </div>
+      <div class="card teal">
+        <span class="tag teal">SCL 高 · 读数据窗口</span>
+        <h4>接收方采样，SDA 必须稳定</h4>
+        <p>接收方在高电平期间看线。这段时间 SDA 一旦变化，读到的就是错的——所以协议<strong>禁止</strong>在这里改数据（除了 START / STOP 这两个故意的例外）。</p>
+        <p class="small">约束：<code>tHD:DAT</code>（保持时间，标准模式 ≥ 300 ns）——上升沿之后数据还要保持这么久。</p>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <span class="ct">常见误解 · "在上升沿就已经读完了"</span>
+      <p>这个说法方向是对的，但更准确的说法是：<strong>接收方在 SCL 为高的整个窗口里采样，通常在上升沿之后、满足建立时间的那一点取值</strong>。之所以感觉"上升沿就读完了"，是因为发送方在 SCL 低的时候就已经把数据换好了——到上升沿时线早就稳定，读只是走个过场。硬件 I2C 外设就是在 SCL 高电平期间做同步采样的。</p>
+    </div>
+
+    <h3>关键时序参数速查</h3>
+    <div class="table-wrap">
+      <table class="compact">
+        <thead><tr><th>符号</th><th>名称</th><th>标准模式 100k</th><th>快速模式 400k</th><th>白话</th></tr></thead>
+        <tbody>
+          <tr><td><code>tLOW</code></td><td>时钟低电平宽度</td><td>≥ 4700 ns</td><td>≥ 1300 ns</td><td>放数据的窗口至少这么长</td></tr>
+          <tr><td><code>tHIGH</code></td><td>时钟高电平宽度</td><td>≥ 4000 ns</td><td>≥ 600 ns</td><td>读数据的窗口至少这么长</td></tr>
+          <tr><td><code>tSU:STA</code></td><td>起始建立时间</td><td>≥ 4700 ns</td><td>≥ 600 ns</td><td>SCL 高了之后，多久才允许拉 SDA</td></tr>
+          <tr><td><code>tHD:STA</code></td><td>起始保持时间</td><td>≥ 4000 ns</td><td>≥ 600 ns</td><td>SDA 拉低后，SCL 必须保持低多久</td></tr>
+          <tr><td><code>tSU:DAT</code></td><td>数据建立时间</td><td>≥ 250 ns</td><td>≥ 100 ns</td><td>换完数据到上升沿，要稳这么久</td></tr>
+          <tr><td><code>tHD:DAT</code></td><td>数据保持时间</td><td>≥ 300 ns</td><td>≥ 100 ns</td><td>上升沿后，数据还要保持这么久</td></tr>
+          <tr><td><code>tR</code></td><td>SDA/SCL 上升时间</td><td>≤ 1000 ns</td><td>≤ 300 ns</td><td>上拉电阻 + 负载电容决定，最容易被忽略</td></tr>
+          <tr><td><code>tF</code></td><td>下降时间</td><td>≤ 300 ns</td><td>≤ 300 ns</td><td>下拉能力强，一般都很快</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">这就是为什么"模拟 I2C 里那几个 delay(4) 不能随便删"：它们就是在凑 <code>tSU:STA</code> / <code>tHD:STA</code>。你的 168 MHz F407 一个机器周期约 6 ns，delay 太短根本撑不到 4700 ns。</p>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">发一位：换数据在低电平，采样在高电平</span><button class="copy-btn" type="button">复制</button></div>
+<pre><code>static void i2c_put_bit(uint8_t bit)
+{
+    SCL_LOW();                       /* ① 低电平 = 允许改 SDA 的窗口 */
+    if (bit) SDA_HIGH();             /* ② 在这里把这一位"放"上去（1 = 释放） */
+    else     SDA_LOW();              /*    2 = 强下拉 */
+    IIC_Delay(4);                    /* ③ tSU:DAT —— 让线稳定下来 */
+
+    SCL_HIGH();                      /* ④ 上升沿：接收方开始采样，此后 SDA 不许动 */
+    IIC_Delay(4);                    /* ⑤ tHIGH —— 保持高电平够久，让对方读得完 */
+
+    SCL_LOW();                       /* ⑥ 回到放数据窗口，准备下一位 */
+}</code></pre>
+    </div>
+  </div>
+</section>
+
+<section id="byte">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">05</div>
+      <div class="section-title">
+        <p class="kicker">Q2 · Q3</p>
+        <h2>发送一个字节 vs 接收一个字节</h2>
+        <p class="lead">同样 8 个时钟、同样 9 个位时间，写和读的波形差别只在一件事：<b>SDA 上那几段是谁在驱动</b>。这一节把两张图并排放，再回答一个更根本的问题：主机发送和接收，都是自己主导的吗？</p>
+      </div>
+    </div>
+
+    <h3>先动手播一遍</h3>
+    <p>下面这个播放器可以切"主机发送"和"主机接收"。注意三件事：<strong>SCL 一模一样</strong>、<strong>SDA 的颜色变了</strong>（颜色代表谁在驱动）、<strong>第 9 个时钟的驱动方反过来了</strong>。</p>
+
+    <div class="sim">
+      <div class="sim-head">
+        <b>字节传输播放器</b>
+        <span class="seg" id="byte-mode">
+          <button type="button" data-mode="write" class="active">主机发送（写）</button>
+          <button type="button" data-mode="read">主机接收（读）</button>
+        </span>
+        <span class="spacer"></span>
+        <span class="play-note">字节：</span>
+        <input type="text" id="byte-input" value="0xA3" size="6" style="padding:5px 8px;border:1px solid var(--line);border-radius:8px;font-family:'Cascadia Code',Consolas,monospace;font-size:12.5px;background:#fff">
+      </div>
+      <div class="sim-body">
+        <div class="sim-left">
+          <div class="bitstrip" id="byte-strip"></div>
+          <div class="wave-compact" data-wave="player"></div>
+          <div class="frame-play">
+            <button class="btn" type="button" id="byte-play">▶ 播放</button>
+            <button class="btn ghost" type="button" id="byte-step">下一步 ›</button>
+            <button class="btn ghost" type="button" id="byte-reset">重置</button>
+          </div>
+        </div>
+        <div class="sim-right">
+          <h4>当前这一步</h4>
+          <div class="readout c2">
+            <div><span class="k">阶段</span><span class="v" id="byte-phase" style="font-size:13px">待播放</span></div>
+            <div><span class="k">SDA 由谁驱动</span><span class="v" id="byte-drv" style="font-size:13px">—</span></div>
+          </div>
+          <div class="note-line" id="byte-note">点"播放"或"下一步"。看 SDA 的<strong>颜色</strong>：青色 = 主机驱动，橙色 = 从机驱动，灰色虚线 = 释放（高阻）。</div>
+          <div class="wlegend">
+            <span><i class="m"></i>主机驱动</span>
+            <span><i class="s"></i>从机驱动</span>
+            <span><i class="x"></i>释放 / 高阻</span>
+            <span><i class="read"></i>读数据窗口</span>
+            <span><i class="write"></i>放数据窗口</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <h3>两张波形上下对照</h3>
+    <p>同一个字节、同样 9 个时钟，先看"主机发"，再看"主机收"。两张图里 <b>SCL 完全一样</b>，差别只在 SDA 的颜色（= 谁在驱动）和第 9 位的归属：</p>
+
+    <h4>① 主机发送一个字节（写）</h4>
+    <div class="wave" data-wave="write-byte" data-play="0"></div>
+    <p><b>数据位：主机驱动</b>（青色）。8 位都在 SCL 低电平期间被主机换上去，MSB 先行。<b>第 9 个时钟：从机驱动</b>（橙色）——主机释放 SDA，从机拉低 = ACK。</p>
+
+    <h4>② 主机接收一个字节（读）</h4>
+    <div class="wave" data-wave="read-byte" data-play="0"></div>
+    <p><b>数据位：从机驱动</b>（橙色）。主机在每个位时间一开始就<strong>先释放 SDA</strong>，让从机在 SCL 低电平期间放数据。<b>第 9 个时钟：主机驱动</b>（青色）——主机自己决定 ACK（还想继续读）还是 NACK（读完了）。</p>
+
+    <h3>逐项对照</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>对比项</th><th>主机发送（写）</th><th>主机接收（读）</th></tr></thead>
+        <tbody>
+          <tr><td><b>SCL 由谁产生</b></td><td>主机</td><td>主机（<strong>完全一样</strong>）</td></tr>
+          <tr><td>数据 8 位由谁驱动 SDA</td><td>主机</td><td>从机</td></tr>
+          <tr><td>数据位何时换上去</td><td>SCL 低电平期间，主机自己换</td><td>SCL 低电平期间，从机换；主机此刻必须释放</td></tr>
+          <tr><td>谁在 SCL 高电平期间采样</td><td>从机</td><td>主机</td></tr>
+          <tr><td>第 9 个时钟（应答）由谁驱动</td><td>从机（发 ACK/NACK）</td><td>主机（发 ACK/NACK）</td></tr>
+          <tr><td>主机要不要"放手"</td><td>只在第 9 个时钟放手</td><td><strong>整个字节 + 应答都要放手</strong>（应答除外）</td></tr>
+          <tr><td>位顺序</td><td>MSB 先行</td><td>MSB 先行（同）</td></tr>
+          <tr><td>Start / Stop</td><td>主机发</td><td>主机发（同）</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>回答 Q3：主机真的什么都主导吗？</h3>
+    <p>直觉上会觉得"主机什么都管"，但只要把"主导"拆开，就会发现它至少有三层含义，每层的归属并不一样：</p>
+
+    <div class="ladder">
+      <div class="rung hot">
+        <span class="lvl">第 1 层</span>
+        <span class="what"><b>时序主导权</b><span>谁产生 SCL、谁发 Start / Stop / 重复 Start</span></span>
+        <span class="why"><b>永远属于主机</b>，这是"主"字的定义。从机唯一能干预时序的手段是时钟拉伸——它也只能把 SCL <strong>按住不放</strong>，不能自己造时钟。</span>
+      </div>
+      <div class="rung">
+        <span class="lvl">第 2 层</span>
+        <span class="what"><b>数据内容主导权</b><span>SDA 上那 8 位是谁的内容</span></span>
+        <span class="why"><b>属于当前的发送方</b>。写时是主机；<strong>读时是从机</strong>——主机只能决定"什么时候读"，决定不了"读到什么"。</span>
+      </div>
+      <div class="rung">
+        <span class="lvl">第 3 层</span>
+        <span class="what"><b>应答主导权</b><span>第 9 个时钟谁在拉 SDA</span></span>
+        <span class="why"><b>永远属于接收方</b>。写时接收方是从机 → 从机应答；读时接收方是主机 → 主机应答。</span>
+      </div>
+      <div class="rung">
+        <span class="lvl">合起来</span>
+        <span class="what"><b>所以答案是：</b><span>主机主导"何时、何地、往哪个方向"，从机主导"内容"</span></span>
+        <span class="why">从机<strong>从不主动发起</strong>任何传输。它只能被动应答。这就是"主从"两个字的真正含义——不是谁数据多，是谁掌握时钟。</span>
+      </div>
+    </div>
+
+    <div class="big-quote">
+      两句话合起来就是 Q3 的满分答案：<b>主机主导时钟线，所以它放数据的时间可以随意</b>；<b>主机在接收数据前必须释放 SDA</b>，因为内容归从机。
+      <span class="src">"可随意"是因为时序归它；"必须释放"是因为内容归从机。</span>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">模拟 I2C：收一个字节的完整实现</span><button class="copy-btn" type="button">复制</button></div>
+<pre><code>/* 主机发送一个字节，然后读从机的应答 */
+uint8_t I2C_SendByte(uint8_t dat)
+{
+    for (uint8_t i = 0; i &lt; 8; i++) {   /* MSB 先行：先送 bit7 */
+        SCL_LOW();
+        if (dat &amp; 0x80) SDA_HIGH();     /* 1 = 释放 */
+        else            SDA_LOW();      /* 0 = 强下拉 */
+        dat &lt;&lt;= 1;
+        IIC_Delay(4);
+        SCL_HIGH();  IIC_Delay(4);      /* 从机在这个高电平窗口采样 */
+    }
+    SCL_LOW();
+    return I2C_ReadAck();               /* ★ 第 9 个时钟：从机驱动，见 06 节 */
+}
+
+/* 主机接收一个字节 —— 注意每一行都在"让位" */
+uint8_t I2C_ReadByte(uint8_t send_ack)
+{
+    uint8_t dat = 0;
+
+    SDA_OUT();  SDA_HIGH();             /* ① 先释放 SDA，交给从机 */
+    SDA_IN();                           /* ② ★ 把 SDA 引脚切成输入模式！ */
+
+    for (uint8_t i = 0; i &lt; 8; i++) {   /* 主机一个数据位都不驱动 */
+        SCL_HIGH();  IIC_Delay(4);      /* ③ 上升沿，从机的数据已稳定 */
+        dat &lt;&lt;= 1;
+        if (I2C_SDA_READ()) dat |= 1;   /* ④ 在高电平期间采样 */
+        SCL_LOW();   IIC_Delay(4);
+    }
+
+    SDA_OUT();                          /* ⑤ ★ 应答位轮到主机驱动，切回输出 */
+    if (send_ack) SDA_LOW();            /*    ACK：还想继续读 */
+    else          SDA_HIGH();           /*    NACK：这是最后一个字节 */
+    IIC_Delay(4);
+    SCL_HIGH();  IIC_Delay(4);          /* 从机在这个窗口看到主机的应答 */
+    SCL_LOW();
+    return dat;
+}</code></pre>
+    </div>
+    <p class="code-note">第 ② 步的 <code>SDA_IN()</code> 是模拟 I2C 最经典的 bug 来源：读之前忘了把 SDA 切成输入，主机就一直在驱动这根线，从机的数据被顶掉，读回来全是自己刚发的那个值。<strong>开漏模式下"输出 1"和"切成输入"效果相同（都是释放），但推挽模式下完全不同</strong>——这也是为什么模拟 I2C 必须用开漏。</p>
+  </div>
+</section>
+
+<section id="ack">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">06</div>
+      <div class="section-title">
+        <p class="kicker">Q4</p>
+        <h2>第 9 个时钟：应答永远由接收方发</h2>
+        <p class="lead">"发送应答"和"接收应答"这两个词最容易看晕，因为它们的视角是<b>主机自己在做什么</b>，而不是"谁在驱动 SDA"。换成一个不会歧义的问法就通了：<b>第 9 位永远由当前的接收方驱动</b>——写的时候接收方是从机，读的时候接收方是主机。</p>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table class="compact">
+        <thead><tr><th>数据方向</th><th>第 9 位谁在拉 SDA</th><th>这一位的含义</th><th>常见叫法（同一个位，两个名字）</th></tr></thead>
+        <tbody>
+          <tr><td>主机 → 从机（写）</td><td class="win">从机</td><td>0 = 从机收到了；1 = 没人应答（NACK）</td><td>从"从机接收"的角度叫<b>接收应答</b>；从"主机发完等回音"的角度叫<b>发送应答</b></td></tr>
+          <tr><td>从机 → 主机（读）</td><td class="win">主机</td><td>0 = 还要继续读；1 = 读完了（NACK）</td><td>从"主机发送这一位"的角度叫<b>发送应答</b>；从"主机正在接收"的角度叫<b>接收应答</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">同一个物理动作被起了两个名字，是这套术语唯一的问题。记住一条就不会错：<b>看谁在拉线，别看它叫什么。</b></p>
+
+    <h3>两种情况，两张波形</h3>
+
+    <div class="wave" data-wave="ack-from-slave" data-play="0"></div>
+    <p><b>上图：主机发送数据 → 从机应答。</b>主机发完 8 位（青色段）后，在第 9 个位时间<strong>主动释放 SDA</strong>（灰色虚线段），把线交给从机。从机若收到且认账，就在 SCL 高电平期间把 SDA 拉低（橙色段）= ACK；从机不存在、忙、或不认这个地址，就保持释放，线被上拉电阻留在高电平 = NACK。</p>
+
+    <div class="wave" data-wave="ack-from-master" data-play="0"></div>
+    <p><b>下图：从机发送数据 → 主机应答。</b>8 个数据位全是橙色（从机驱动），主机在整段期间都保持释放、只做采样。到了第 9 个时钟，<strong>驱动方换成主机</strong>：还想继续读，主机就拉低发 ACK；这已经是最后一个字节，主机就释放发 NACK，告诉从机"停，别再占了"。</p>
+
+    <div class="callout tip">
+      <span class="ct">把两张图叠在一起看，只有一件事在变</span>
+      <p>SCL 完全相同（都是主机给的 9 个时钟）；变的只有 <strong>SDA 上每段是谁的手</strong>。规则始终是"<strong>数据由发送方驱动，应答由接收方驱动</strong>"，而发送方和接收方在读写两种传输里是互换的——两个名字，同一条规则。</p>
+    </div>
+
+    <h3>逐项对照</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>对比项</th><th>主机发送时（写）</th><th>主机接收时（读）</th></tr></thead>
+        <tbody>
+          <tr><td>8 个数据位由谁驱动</td><td>主机</td><td>从机</td></tr>
+          <tr><td>第 9 位（应答）由谁驱动</td><td class="win">从机</td><td class="win">主机</td></tr>
+          <tr><td>主机在第 9 位之前要做什么</td><td>释放 SDA（切输入 / 开漏写 1）</td><td>无需切换，本来就一直在释放采样</td></tr>
+          <tr><td>ACK（0）的含义</td><td>从机收到了这个字节</td><td>主机还要继续读，请从机再发一个</td></tr>
+          <tr><td>NACK（1）的含义</td><td>没这个地址的从机 / 从机忙 / 总线没上拉</td><td><b>主机读完了</b>，这是最后一个字节</td></tr>
+          <tr><td>谁"必须"应答</td><td>地址匹配的从机；其余从机保持沉默</td><td>主机（不能沉默，否则从机不知道要不要继续）</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>三个最容易搞错的点</h3>
+    <div class="grid grid-3">
+      <div class="card red">
+        <span class="tag red">误区 1</span>
+        <h4>NACK ≠ 传输出错</h4>
+        <p>读操作里最后一个字节<strong>必须</strong>发 NACK，这是正常流程的收尾，不是错误。I2C 没有 CRC、没有重传，应答位只表示"我收到了这个字节"，不表示"内容正确"。</p>
+      </div>
+      <div class="card teal">
+        <span class="tag teal">误区 2</span>
+        <h4>地址阶段：只有被叫到的人才应</h4>
+        <p>主机发完第一个字节（从机地址 + R/W）后，<strong>总线上所有从机都在比对地址</strong>：匹配的那颗拉低 SDA，其余全部保持释放。所以"有没有 ACK"就是"这个地址上有没有东西"——这也是 I2C 总线扫描的原理。</p>
+      </div>
+      <div class="card orange">
+        <span class="tag orange">误区 3</span>
+        <h4>主机发应答前必须切回输出</h4>
+        <p>读的时候 SDA 一直是输入；发 ACK 需要主机<strong>主动拉低</strong>，所以必须先把引脚切回输出模式再写 0。忘了切，写下去的 0 根本不会上线，从机永远看到 NACK，只发一个字节就停了。</p>
+      </div>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">模拟 I2C：收应答（写时）与发应答（读时）</span><button class="copy-btn" type="button">复制</button></div>
+<pre><code>/* —— 主机发送数据之后：读从机的应答 —— */
+uint8_t I2C_ReadAck(void)
+{
+    uint8_t ack;
+
+    SCL_LOW();
+    SDA_HIGH();          /* ① 释放 SDA —— 这一步不做，永远读不到 ACK */
+    SDA_IN();            /* ② 切成输入，准备采样 */
+    IIC_Delay(4);
+
+    SCL_HIGH();          /* ③ 第 9 个时钟上升沿 */
+    IIC_Delay(4);
+    ack = I2C_SDA_READ();/* ④ 读到 0 = 从机拉低了 = ACK；1 = NACK */
+
+    SCL_LOW();
+    SDA_OUT();           /* ⑤ 切回输出，准备下一字节或 STOP */
+    IIC_Delay(4);
+    return ack;
+}
+
+/* —— 主机接收数据之后：由主机发应答 —— */
+void I2C_SendAck(uint8_t ack)     /* ack=0 发应答，ack=1 发非应答 */
+{
+    SCL_LOW();
+    SDA_OUT();           /* ★ 关键：主机现在是应答的驱动方，必须切回输出 */
+    if (ack == 0) SDA_LOW();     /* ACK：我还想继续读 */
+    else          SDA_HIGH();    /* NACK：这是最后一个字节，从机请停手 */
+    IIC_Delay(4);
+
+    SCL_HIGH();          /* 从机在这个高电平窗口看到主机的应答 */
+    IIC_Delay(4);
+    SCL_LOW();
+}</code></pre>
+    </div>
+    <p class="code-note">把两个函数摆在一起看，差别只有中间那一步"<strong>谁在驱动</strong>"：<code>ReadAck</code> 是<strong>释放 + 读</strong>，<code>SendAck</code> 是<strong>切回输出 + 写</strong>。这两个动作的方向相反，正好对应上面两张波形图里 SDA 段的颜色互换。</p>
+
+    <div class="callout warn">
+      <span class="ct">上板必踩：读多字节只读回 1 个</span>
+      <p>现象：连读 14 个字节，只拿到第一个，后面全 0 或全是第一个的重复。<br>
+      根因：<strong>中间每个字节都忘了发 ACK</strong>（或忘了把 SDA 切回输出）。从机收不到 ACK 就认为主机不要了，直接停止驱动 SDA。<br>
+      改法：循环里 <code>i &lt; len-1</code> 发 ACK，<strong>只有最后一个字节发 NACK</strong>。硬件 I2C 的 <code>HAL_I2C_Mem_Read()</code> 内部已经帮你处理了这个收尾，所以换成 HAL 反而好了 —— 这正是理解协议层价值的最好例子。</p>
+    </div>
+  </div>
+</section>
+
+<section id="addr">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">07</div>
+      <div class="section-title">
+        <p class="kicker">Q5</p>
+        <h2>7 位地址 + 1 位方向：第 8 位去哪了</h2>
+        <p class="lead">从机地址有 7 位和 10 位两种，实际项目里几乎全是 7 位。这一节把"为什么是 7 位、第 8 位是什么、7 位里哪些能改"讲清楚。</p>
+      </div>
+    </div>
+
+    <h3>第一个字节：整条总线的"点名"</h3>
+    <p>主机发出的<strong>第一个字节永远是"从机地址 + 读写方向"</strong>，不是数据。这就是"点名"：起始条件之后先发一个 Byte，<b>总线上所有从机都拿它和自己的名字（地址）比对</b>，对上的那颗才应答。</p>
+
+    <figure class="figure flush">
+      <svg viewBox="0 0 1120 210" role="img" aria-label="I2C 第一个字节的位分配：7 位地址加 1 位读写方向">
+        <rect x="0" y="0" width="1120" height="210" class="svg-panel" rx="10"/>
+        <text x="560" y="32" class="svg-ink" font-size="15" text-anchor="middle" font-weight="700">第一个字节 = 7 位从机地址（MSB 先行） + 1 位方向</text>
+        <g>
+          <rect x="70"  y="56" width="120" height="70" rx="8" fill="#d8efe9" stroke="#0f766e" stroke-width="1.6"/>
+          <rect x="190" y="56" width="120" height="70" rx="8" fill="#d8efe9" stroke="#0f766e" stroke-width="1.6"/>
+          <rect x="310" y="56" width="120" height="70" rx="8" fill="#d8efe9" stroke="#0f766e" stroke-width="1.6"/>
+          <rect x="430" y="56" width="120" height="70" rx="8" fill="#d8efe9" stroke="#0f766e" stroke-width="1.6"/>
+          <rect x="550" y="56" width="120" height="70" rx="8" fill="#d8efe9" stroke="#0f766e" stroke-width="1.6"/>
+          <rect x="670" y="56" width="120" height="70" rx="8" fill="#ffead8" stroke="#b45309" stroke-width="1.6"/>
+          <rect x="790" y="56" width="120" height="70" rx="8" fill="#ffead8" stroke="#b45309" stroke-width="1.6"/>
+          <rect x="910" y="56" width="120" height="70" rx="8" fill="#fde4e1" stroke="#b42318" stroke-width="2.2"/>
+          <g class="svg-muted" font-size="12" text-anchor="middle" font-family="Cascadia Code, Consolas, monospace">
+            <text x="130" y="82">A6</text><text x="250" y="82">A5</text><text x="370" y="82">A4</text>
+            <text x="490" y="82">A3</text><text x="610" y="82">A2</text><text x="730" y="82">A1</text><text x="850" y="82">A0</text>
+            <text x="970" y="82">R/W</text>
+          </g>
+          <g class="svg-ink" font-size="20" text-anchor="middle" font-weight="700" font-family="Cascadia Code, Consolas, monospace">
+            <text x="130" y="114">1</text><text x="250" y="114">1</text><text x="370" y="114">0</text>
+            <text x="490" y="114">1</text><text x="610" y="114">0</text><text x="730" y="114">0</text><text x="850" y="114">x</text>
+            <text x="970" y="114">0/1</text>
+          </g>
+        </g>
+        <path d="M70 146 H870" stroke="#0f766e" stroke-width="1.4" marker-start="url(#a-l)" marker-end="url(#a-r)"/>
+        <text x="470" y="166" class="svg-teal" font-size="12.5" text-anchor="middle" font-weight="700">7 位从机地址 —— 例：MPU6050 的 1101 00x（x 由 AD0 决定）</text>
+        <path d="M910 146 H1030" stroke="#b42318" stroke-width="1.4" marker-start="url(#a-l)" marker-end="url(#a-r)"/>
+        <text x="970" y="166" class="svg-red" font-size="12.5" text-anchor="middle" font-weight="700">方向位</text>
+        <text x="970" y="186" class="svg-muted" font-size="11" text-anchor="middle">0 = 主机写　1 = 主机读</text>
+        <defs>
+          <marker id="a-l" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M10 0 L0 5 L10 10 z" fill="#64716b"/></marker>
+          <marker id="a-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#64716b"/></marker>
+        </defs>
+      </svg>
+      <figcaption>方向位<b>不是</b>地址的一部分，它是"这次要点名做什么"。所以同一个从机在总线上看起来有两个地址：写地址和读地址。以 MPU6050 为例，7 位 <code>1101 00x</code> 落到线上是 <code>0xD0</code>（写）和 <code>0xD1</code>（读）。</figcaption>
+    </figure>
+
+    <div class="grid grid-3">
+      <div class="card teal">
+        <h4>为什么主要是 7 位</h4>
+        <p>1978 年 Philips 定 I2C 时，板内传感器数量少，7 位 = 128 个地址足够。第 8 位顺手拿来当方向位，一字节搞定"叫谁 + 干什么"，不用额外开销。</p>
+        <p class="small muted">代价：实际可用地址比 128 少（有保留值），且方向要占一位。</p>
+      </div>
+      <div class="card orange">
+        <h4>地址里哪几位能改</h4>
+        <p>通常是<strong>高位固定、低位可配</strong>：高位由器件类型/厂商分配（写死在硅片里），低位留给引脚（AD0/A0/A1/A2），这样同型号多片才能共存。</p>
+        <p class="small muted">地址引脚就是干这个的：把最低的那一位（如 AD0）交给引脚，同一个型号就能有 2 个地址。</p>
+      </div>
+      <div class="card blue">
+        <h4>10 位地址是补救措施</h4>
+        <p>地址不够时才用。格式是<strong>两个字节</strong>：首字节 <code>11110 + 2 位厂商 + R/W=0</code>，次字节放低 8 位。之后重复寻址时只需重发首字节。</p>
+        <p class="small muted">实际项目里极少见，认识格式即可。</p>
+      </div>
+    </div>
+
+    <h3>动手算：7 位地址 → 线上的 8 位</h3>
+    <p>这是你以后写驱动天天要做的事，所以做成一个计算器。选器件或手填 7 位地址，看它怎么变成写地址和读地址：</p>
+
+    <div class="sim">
+      <div class="sim-head">
+        <b>从机地址计算器</b>
+        <span class="tag teal">Q5</span>
+        <span class="spacer"></span>
+        <span class="field">器件
+          <select id="addr-preset">
+            <option value="0x68" data-ad0="1">MPU6050（AD0 可调 A0）</option>
+            <option value="0x50" data-ad0="3">AT24C02 EEPROM（A2A1A0）</option>
+            <option value="0x3C" data-ad0="0">SSD1306 OLED</option>
+            <option value="0x48" data-ad0="7">PCF8591 ADC/DAC</option>
+            <option value="custom" data-ad0="0">自定义</option>
+          </select>
+        </span>
+        <span class="field">7 位地址
+          <input type="text" id="addr-input" value="0x68" size="7" style="padding:5px 8px;border:1px solid var(--line);border-radius:8px;font-family:'Cascadia Code',Consolas,monospace;font-size:12.5px;background:#fff">
+        </span>
+      </div>
+      <div class="sim-body">
+        <div class="sim-left">
+          <h4>位分配</h4>
+          <div class="bitstrip" id="addr-bits"></div>
+          <div class="ctl-row">
+            <span class="play-note">最低位 A0 由引脚决定：</span>
+            <span class="seg" id="addr-ad0">
+              <button type="button" data-v="0" class="active">AD0 = 0（接低）</button>
+              <button type="button" data-v="1">AD0 = 1（接高）</button>
+            </span>
+          </div>
+          <div class="note-line" id="addr-note">AD0 接低 → A0 = 0 → 7 位地址 0x68。这一位是硬件决定的，代码改不了。</div>
+        </div>
+        <div class="sim-right">
+          <h4>换算结果</h4>
+          <div class="readout c4">
+            <div><span class="k">7 位（文档写法）</span><span class="v" id="addr-7hex">0x68</span></div>
+            <div><span class="k">8 位写（R/W=0）</span><span class="v" id="addr-w">0xD0</span></div>
+            <div><span class="k">8 位读（R/W=1）</span><span class="v" id="addr-r">0xD1</span></div>
+            <div><span class="k">HAL / CubeMX 填</span><span class="v" id="addr-hal" style="color:#8f3b06">0xD0</span></div>
+          </div>
+          <div class="readout c2">
+            <div><span class="k">7 位二进制</span><span class="v" id="addr-7bin" style="font-size:13px">110 1000</span></div>
+            <div><span class="k">线上第一个字节</span><span class="v" id="addr-wire" style="font-size:13px">1101 000<b>0</b></span></div>
+          </div>
+          <div class="code-card" style="margin:10px 0 0">
+            <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">随选择自动更新</span><button class="copy-btn" type="button">复制</button></div>
+<pre><code>#define DEV_ADDR_7BIT   <span id="code-a7">0x68</span>   /* 数据手册写的 7 位 */
+#define DEV_ADDR_WRITE  <span id="code-aw">0xD0</span>   /* (addr &lt;&lt; 1) | 0 —— HAL 用这个 */
+#define DEV_ADDR_READ   <span id="code-ar">0xD1</span>   /* (addr &lt;&lt; 1) | 1 */
+
+HAL_I2C_Mem_Write(&amp;hi2c1, <span id="code-hal1">0xD0</span>, 0x10,
+                  I2C_MEMADD_SIZE_8BIT, &amp;val, 1, 100);
+HAL_I2C_Mem_Read (&amp;hi2c1, <span id="code-hal2">0xD1</span>, 0x10,
+                  I2C_MEMADD_SIZE_8BIT, &amp;val, 1, 100);</code></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="callout warn">
+      <span class="ct">最容易写反的一处 · AD0 接高还是接低</span>
+      <p>MPU6050 的 7 位地址是 <code>110100x</code>，其中 <code>x</code> 就是 AD0 引脚的电平：</p>
+      <p><code>AD0 = 0（接低 / 悬空内部下拉）→ 110100<b>0</b> = 0x68 → 写 0xD0 / 读 0xD1</code><br>
+      <code>AD0 = 1（接 VDDIO）→ 110100<b>1</b> = 0x69 → 写 0xD2 / 读 0xD3</code></p>
+      <p>规律是通用的：<strong>AD0 / A0 这一位就是地址的最低位，接高为 1，接低为 0</strong>。网上不少资料把这两个方向写反（"接高 = 0x68"），抄错一位的后果是整块板子读不到、还查不出原因。这类引脚级事实一律以器件手册为准。</p>
+    </div>
+
+    <h3>10 位地址长什么样</h3>
+    <div class="table-wrap">
+      <table class="compact">
+        <thead><tr><th>字节</th><th>位内容</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>第 1 字节</td><td><code>1 1 1 1 0 A9 A8 A7</code> + <code>R/W=0</code></td><td>高 5 位 <code>11110</code> 是 10 位寻址的固定标记，A9A8 由厂商分配</td></tr>
+          <tr><td>第 2 字节</td><td><code>A6 A5 A4 A3 A2 A1 A0</code> + <code>0</code></td><td>低 7 位 + 固定 0；从机在这一步才应答</td></tr>
+          <tr><td>后续寻址</td><td>只重发第 1 字节，末位改 <code>R/W=1</code></td><td>从机已记住自己被打开了，可省一个字节</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">10 位地址的可用空间是 1024，但因为它要多发一个字节、且很多主控/驱动库支持不完整，实际项目里几乎不用。看到"10 位"知道是补救方案就够了。</p>
+
+    <h3>保留与特殊地址</h3>
+    <div class="table-wrap">
+      <table class="compact">
+        <thead><tr><th>7 位地址</th><th>8 位</th><th>用途</th><th>能拿来当从机地址吗</th></tr></thead>
+        <tbody>
+          <tr><td>0x00</td><td>0x00 / 0x01</td><td>一般呼叫（General Call）广播地址</td><td class="lose">不能，部分器件会响应它</td></tr>
+          <tr><td>0x78</td><td>0xF0 / 0xF1</td><td>10 位寻址的主机只读广播</td><td class="lose">不能占用</td></tr>
+          <tr><td>0x7C–0x7F</td><td>—</td><td>保留给未来扩展</td><td class="lose">不要用</td></tr>
+          <tr><td>0x0C</td><td>0x18 / 0x19</td><td>SMBus / PMBus 保留</td><td class="lose">不要用</td></tr>
+          <tr><td>0x30–0x37</td><td>—</td><td>保留（voltage loading 等）</td><td class="lose">不要用</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">注意一个常见的混淆：<b>SSD1306 OLED 的"0x78"是 8 位写地址</b>，它的 7 位地址其实是 0x3C。网上大量例程把两者混着写，读不到屏时先确认你抄的是哪一种。</p>
+
+    <div class="callout tip">
+      <span class="ct">HAL 与 CubeMX 用的是 8 位地址</span>
+      <p>这是新手最大的一个坑：<strong>数据手册写 7 位，CubeMX 的 "I2C 从机地址" 栏和 <code>HAL_I2C_Mem_Read()</code> 的第一个参数要填 8 位</strong>（已经左移过）。所以 MPU6050 在 CubeMX 里填 <code>0xD0</code> 而不是 <code>0x68</code>。</p>
+      <p>判断方法：如果地址最高位是 1（像 0xD0、0xA0、0xF8），基本就是 8 位写法；如果看到 0x68、0x3C、0x76，那是 7 位。两套写法混用时统一成 <code>#define ADDR_7BIT (0x68)</code> + <code>#define ADDR_8BIT (ADDR_7BIT &lt;&lt; 1)</code>，永远不要手写左移结果。</p>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">总线扫描：用"有没有 ACK"把地址找出来</span><button class="copy-btn" type="button">复制</button></div>
+<pre><code>/* 7 位地址 0x08..0x77 逐个试；能应答的就是板上真实存在的芯片 */
+printf("Scanning I2C bus 0x08..0x77\r\n");
+printf("   0 1 2 3 4 5 6 7 8 9 A B C D E F\r\n");
+
+for (uint8_t row = 0; row &lt; 15; row++) {
+    printf("%02X:", 8 + row * 16);
+    for (uint8_t col = 0; col &lt; 16; col++) {
+        uint8_t a7 = 8 + row * 16 + col;
+        if (a7 &gt; 0x77) { printf("   "); continue; }
+
+        /* 只发 START + 地址 + STOP，看第 9 个时钟有没有人拉低 SDA */
+        if (HAL_I2C_IsDeviceReady(&amp;hi2c1, a7 &lt;&lt; 1, 1, 5) == HAL_OK)
+            printf(" %02X", a7);       /* ACK：这个地址上有芯片 */
+        else
+            printf(" .");              /* NACK：没人 */
+    }
+    printf("\r\n");
+}
+/* 典型输出：
+ *    0 1 2 3 4 5 6 7 8 9 A B C D E F
+ * 08 . . . . . . . . . . . . . . . .
+ * 30 . . . . . . . . . . . . . C . .   &lt;- 0x3C OLED
+ * 60 . . . . . . . . 8 . . . . . . .   &lt;- 0x68 MPU6050
+ * A0 . . . . . . . . . . . . . . . .   &lt;- 0xA0 EEPROM
+ */</code></pre>
+    </div>
+    <p class="code-note">这段代码就是本节两条结论的合体：<strong>应答位由接收方产生</strong>（06 节）+ <strong>第一个字节是点名</strong>（本节）。它不读任何数据，只靠第 9 个时钟的 SDA 电平判断"这个地址上有没有人"——上线前第一件事就该跑它。</p>
+  </div>
+</section>
+
+<section id="conflict">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">08</div>
+      <div class="section-title">
+        <p class="kicker">Q6</p>
+        <h2>一样的芯片，怎么让它们报不同的名字</h2>
+        <p class="lead">很多传感器的地址引脚只有一位可变（AD0 → <b>0x68 / 0x69</b> 两档）。那要挂 4 片、8 片怎么办？这是真实项目一定会撞上的问题，解法有一整套，按优先级排：</p>
+      </div>
+    </div>
+
+    <div class="ladder">
+      <div class="rung hot">
+        <span class="lvl">方案 1</span>
+        <span class="what"><b>用满地址引脚</b><span>把 A0/A1/A2 接出不同组合</span></span>
+        <span class="why">n 个引脚 → 2ⁿ 个地址。AT24C02 有 A2A1A0，能挂 <b>8 片</b>；MPU6050 只有 AD0，只能挂 <b>2 片</b>。这是最省事、最可靠的做法，<b>优先用满</b>。</span>
+      </div>
+      <div class="rung">
+        <span class="lvl">方案 2</span>
+        <span class="what"><b>I2C 多路复用器 / 开关</b><span>TCA9548A（8 通道）、PCA9546A（4 通道）</span></span>
+        <span class="why">原理是<strong>把一条总线切成 N 条子总线</strong>，同一时刻只导通一路。于是 N 片<b>完全相同的地址</b>互不干扰——因为它们根本不在同一条电气总线上。</span>
+      </div>
+      <div class="rung">
+        <span class="lvl">方案 3</span>
+        <span class="what"><b>用 GPIO 控制使能 / 供电 / 复位</b><span>软件片选</span></span>
+        <span class="why">给每片单独一个 <code>RESET</code> 或 <code>VDD 开关</code>（MOS 管），同一时刻只让一片上电工作。省芯片，但切换要等器件重新初始化，慢。</span>
+      </div>
+      <div class="rung">
+        <span class="lvl">方案 4</span>
+        <span class="what"><b>换型号 / 换封装</b><span>选地址引脚更多的版本</span></span>
+        <span class="why">很多传感器有"地址可配版本"（例如同一颗芯片的 <code>-1</code> 与 <code>-2</code> 后缀地址不同）。选型阶段就规划好片数，比事后加开关便宜。</span>
+      </div>
+      <div class="rung">
+        <span class="lvl">方案 5</span>
+        <span class="what"><b>经寄存器改地址</b><span>部分器件支持</span></span>
+        <span class="why">一些 EEPROM / RTC 允许把地址写进内部配置区，改完掉电保持。灵活但<strong>容易改丢</strong>——改之前一定要记下默认地址和恢复方法。</span>
+      </div>
+      <div class="rung">
+        <span class="lvl">方案 6</span>
+        <span class="what"><b>分到多条 I2C 外设上</b><span>I2C1 / I2C2 / I2C3</span></span>
+        <span class="why">F407 有多路硬件 I2C。每路是独立电气总线，地址重复也无所谓。代价是占引脚，但代码最简单，<strong>推荐在引脚够用时的默认选择</strong>。</span>
+      </div>
+      <div class="rung">
+        <span class="lvl">方案 7</span>
+        <span class="what"><b>10 位地址模式</b><span>器件支持时</span></span>
+        <span class="why">1024 个地址，空间足够。但支持它的 MCU 库和例程少，实际很少走到这一步。</span>
+      </div>
+    </div>
+
+    <h3>方案 2 值得单独画一张图</h3>
+    <p>因为它是"8 片同型号"的唯一通用解，也是面试/答辩最容易被追问的点：</p>
+
+    <figure class="figure flush">
+      <svg viewBox="0 0 1120 360" role="img" aria-label="TCA9548A 多路复用器把一条 I2C 总线分成八条子总线">
+        <rect x="0" y="0" width="1120" height="360" class="svg-panel" rx="10"/>
+        <text x="560" y="30" class="svg-ink" font-size="15" text-anchor="middle" font-weight="700">同一地址 × 8：靠"物理隔离"而不是"改名"</text>
+
+        <rect x="40" y="130" width="140" height="72" rx="12" class="svg-card"/>
+        <text x="110" y="160" class="svg-ink" font-size="14" text-anchor="middle" font-weight="700">MCU</text>
+        <text x="110" y="180" class="svg-muted" font-size="10.5" text-anchor="middle">主机</text>
+        <line x1="180" y1="150" x2="300" y2="150" stroke="#0f766e" stroke-width="2.6"/>
+        <line x1="180" y1="182" x2="300" y2="182" stroke="#b45309" stroke-width="2.6"/>
+        <text x="240" y="140" class="svg-muted" font-size="10" text-anchor="middle">SCL</text>
+        <text x="240" y="200" class="svg-muted" font-size="10" text-anchor="middle">SDA</text>
+
+        <rect x="300" y="108" width="170" height="116" rx="14" fill="#fffdf8" stroke="#6d28d9" stroke-width="2"/>
+        <text x="385" y="140" class="svg-purple" font-size="13.5" text-anchor="middle" font-weight="700">TCA9548A</text>
+        <text x="385" y="160" class="svg-muted" font-size="10.5" text-anchor="middle">多路开关 · 0x70</text>
+        <text x="385" y="180" class="svg-muted" font-size="10.5" text-anchor="middle">写 1 个字节选通道</text>
+        <text x="385" y="204" class="svg-purple" font-size="10.5" text-anchor="middle" font-weight="700">同一时刻只通 1 路</text>
+
+        <g stroke-width="2.2">
+          <line x1="470" y1="120" x2="560" y2="72"  stroke="#0f766e"/><line x1="470" y1="126" x2="560" y2="80"  stroke="#b45309"/>
+          <line x1="470" y1="136" x2="560" y2="112" stroke="#0f766e"/><line x1="470" y1="142" x2="560" y2="120" stroke="#b45309"/>
+          <line x1="470" y1="152" x2="560" y2="152" stroke="#b9ad99"/><line x1="470" y1="158" x2="560" y2="160" stroke="#b9ad99"/>
+          <line x1="470" y1="168" x2="560" y2="192" stroke="#b9ad99"/><line x1="470" y1="174" x2="560" y2="200" stroke="#b9ad99"/>
+          <line x1="470" y1="184" x2="560" y2="232" stroke="#b9ad99"/><line x1="470" y1="190" x2="560" y2="240" stroke="#b9ad99"/>
+          <line x1="470" y1="200" x2="560" y2="272" stroke="#b9ad99"/><line x1="470" y1="206" x2="560" y2="280" stroke="#b9ad99"/>
+        </g>
+
+        <g font-size="10.5" font-family="Cascadia Code, Consolas, monospace">
+          <rect x="560" y="52" width="150" height="40" rx="9" fill="#d8efe9" stroke="#0f766e" stroke-width="1.6"/>
+          <text x="635" y="70" class="svg-ink" text-anchor="middle" font-weight="700">ch0 · MPU6050</text><text x="635" y="84" class="svg-teal" text-anchor="middle">0x68</text>
+          <rect x="560" y="92" width="150" height="40" rx="9" fill="#d8efe9" stroke="#0f766e" stroke-width="1.6"/>
+          <text x="635" y="110" class="svg-ink" text-anchor="middle" font-weight="700">ch1 · MPU6050</text><text x="635" y="124" class="svg-teal" text-anchor="middle">0x68</text>
+          <rect x="560" y="132" width="150" height="40" rx="9" fill="none" stroke="#d9d1c1" stroke-width="1.2" stroke-dasharray="4 4"/>
+          <text x="635" y="150" class="svg-muted" text-anchor="middle">ch2 · MPU6050</text><text x="635" y="164" class="svg-muted" text-anchor="middle">0x68</text>
+          <rect x="560" y="172" width="150" height="40" rx="9" fill="none" stroke="#d9d1c1" stroke-width="1.2" stroke-dasharray="4 4"/>
+          <text x="635" y="190" class="svg-muted" text-anchor="middle">ch3 · MPU6050</text><text x="635" y="204" class="svg-muted" text-anchor="middle">0x68</text>
+          <rect x="560" y="212" width="150" height="40" rx="9" fill="none" stroke="#d9d1c1" stroke-width="1.2" stroke-dasharray="4 4"/>
+          <text x="635" y="230" class="svg-muted" text-anchor="middle">…</text><text x="635" y="244" class="svg-muted" text-anchor="middle">0x68</text>
+          <rect x="560" y="252" width="150" height="40" rx="9" fill="none" stroke="#d9d1c1" stroke-width="1.2" stroke-dasharray="4 4"/>
+          <text x="635" y="270" class="svg-muted" text-anchor="middle">ch7 · MPU6050</text><text x="635" y="284" class="svg-muted" text-anchor="middle">0x68</text>
+        </g>
+
+        <text x="850" y="70" class="svg-ink" font-size="12.5" font-weight="700">关键点</text>
+        <text x="850" y="92" class="svg-muted" font-size="11">8 片地址完全相同，</text>
+        <text x="850" y="110" class="svg-muted" font-size="11">但选中 ch0 时其余 7 路</text>
+        <text x="850" y="128" class="svg-muted" font-size="11">是断开的 —— 它们根本</text>
+        <text x="850" y="146" class="svg-muted" font-size="11">听不到这次通信。</text>
+        <text x="850" y="176" class="svg-red" font-size="11" font-weight="700">所以不是"改名"，</text>
+        <text x="850" y="194" class="svg-red" font-size="11" font-weight="700">是"分组"。</text>
+        <text x="560" y="330" class="svg-muted" font-size="11" text-anchor="middle">开关本身也占一个 7 位地址（常见 0x70–0x77），所以它挂在主总线上，和子总线上的从机互不冲突。</text>
+      </svg>
+      <figcaption>顺带一个进阶玩法：<b>级联两级开关</b>可以做到 8×8 = 64 路。但要留意每加一级，总线电容和上升沿时间都变差，速率就得往下压。</figcaption>
+    </figure>
+
+    <h3>常见器件的地址引脚与可挂片数</h3>
+    <div class="table-wrap">
+      <table class="compact">
+        <thead><tr><th>器件</th><th>7 位地址基值</th><th>可配引脚</th><th>同型号最多可挂</th><th>备注</th></tr></thead>
+        <tbody>
+          <tr><td>MPU6050</td><td>110 100<b>x</b></td><td>AD0（1 位）</td><td><b>2 片</b></td><td>0x68 / 0x69；再多就要开关</td></tr>
+          <tr><td>AT24C02 EEPROM</td><td>1010 <b>xxx</b></td><td>A2 A1 A0（3 位）</td><td><b>8 片</b></td><td>0x50–0x57</td></tr>
+          <tr><td>PCF8591 ADC/DAC</td><td>1001 <b>xxx</b></td><td>A2 A1 A0（3 位）</td><td><b>8 片</b></td><td>0x48–0x4F</td></tr>
+          <tr><td>SSD1306 OLED</td><td>011 111<b>x</b></td><td>板级跳线</td><td>通常 1 片</td><td>0x3C / 0x3D</td></tr>
+          <tr><td>BH1750 光照</td><td>1011 01<b>x</b></td><td>ADDR（1 位）</td><td><b>2 片</b></td><td>0x23 / 0x5C</td></tr>
+          <tr><td>AHT20 / SHT30 温湿度</td><td>固定</td><td>无</td><td><b>1 片</b></td><td>必须用多路开关或多总线</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">最后一行是现实中最常见的麻烦：<strong>很多便宜传感器根本没有地址引脚</strong>，地址焊死。这时候方案 1 直接失效，只能走开关（方案 2）或多路 I2C（方案 6）。</p>
+
+    <div class="callout warn">
+      <span class="ct">地址引脚绝对不许悬空</span>
+      <p>AD0 / A0 / A1 / A2 这类引脚内部通常<strong>没有可靠的下拉</strong>。悬空时它飘在中间电平，后果是：地址在 0x68 和 0x69 之间随机跳，或者温度一变就读不到；同一批板子行为还不一样，最难查。</p>
+      <p>正确做法：<strong>接低就实打实接地，接高就实打实接 VDDIO</strong>，不要靠"内部上拉"或"配置成输入模式当低用"。需要跳线可选时，用焊桥 / 0Ω 电阻 / 跳线帽，并在丝印上标清楚。</p>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">两种"两片同型号"的落地写法</span><button class="copy-btn" type="button">复制</button></div>
+<pre><code>/* —— 写法 A：只有 AD0，最多 2 片（把 AD0 接到 MCU 引脚，软件决定） —— */
+#define IMU_A_ADDR   (0x68 &lt;&lt; 1)      /* AD0 = 0 → 0xD0 */
+#define IMU_B_ADDR   (0x69 &lt;&lt; 1)      /* AD0 = 1 → 0xD2 */
+
+/* 若 AD0 由 MCU 引脚驱动，切换前必须重新 START，不能在事务中间改 */
+HAL_GPIO_WritePin(IMU_AD0_PORT, IMU_AD0_PIN, GPIO_PIN_SET);
+HAL_Delay(2);                          /* 等电平稳定，别让地址位读到半个值 */
+HAL_I2C_Mem_Read(&amp;hi2c1, IMU_B_ADDR, 0x75, I2C_MEMADD_SIZE_8BIT, &amp;id, 1, 100);
+
+
+/* —— 写法 B：TCA9548A，8 片同地址 —— */
+#define MUX_ADDR     (0x70 &lt;&lt; 1)      /* 开关自己：0xE0 */
+#define IMU_ADDR     (0x68 &lt;&lt; 1)      /* 8 片全都填这个，不用改名 */
+
+static void mux_select(uint8_t ch)     /* ch: 0..7 */
+{
+    uint8_t sel = 1U &lt;&lt; ch;            /* 二进制独热：只导通一路 */
+    HAL_I2C_Mem_Write(&amp;hi2c1, MUX_ADDR, 0x00,
+                      I2C_MEMADD_SIZE_8BIT, &amp;sel, 1, 100);
+    HAL_Delay(1);                      /* 开关通道建立需要一点时间 */
+}
+
+for (uint8_t ch = 0; ch &lt; 8; ch++) {
+    mux_select(ch);
+    HAL_I2C_Mem_Read(&amp;hi2c1, IMU_ADDR, 0x3B,
+                     I2C_MEMADD_SIZE_8BIT, raw, 14, 200);
+    /* 这里 8 次读的都是 0x68，但因为每次只有一路导通，互不干扰 */
+}</code></pre>
+    </div>
+    <p class="code-note">写法 B 里那句 <code>1U &lt;&lt; ch</code> 是 TCA9548A 控制寄存器的格式（每一位对应一个通道）。注意 <strong>切换通道后一定要留一点延时</strong>，开关内部 MOS 管导通不是零时间；不加延时的现象是"偶发第一片读不到"。</p>
+  </div>
+</section>
+
+<section id="frame">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">09</div>
+      <div class="section-title">
+        <p class="kicker">Q8</p>
+        <h2>三个必须认得的完整波形</h2>
+        <p class="lead">04–07 节讲的都是"一个字节"。真实的通信是若干字节串成的一笔交易。调不通时，唯一的办法就是把逻辑分析仪抓到的波形和下面这几张图逐段对比——所以这几张要能认出来。例子统一用一颗 7 位地址 <code>0x50</code> 的 EEPROM：写地址 <code>0xA0</code>，读地址 <code>0xA1</code>。换成任何器件，只是地址和寄存器编号不同。</p>
+      </div>
+    </div>
+
+    <h3>波形 ① 写一个寄存器</h3>
+    <p>目标：往 <code>0x50</code> 这颗器件的 <code>0x10</code> 号寄存器写 <code>0x5A</code>。这是所有器件"配置"动作的通用形状。</p>
+
+    <div class="wave" data-wave="frame-write" data-play="0"></div>
+
+    <div class="table-wrap">
+      <table class="compact">
+        <thead><tr><th>段</th><th>线上内容</th><th>谁驱动 SDA</th><th>含义</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>START</td><td>主机</td><td>占用总线，声明通信开始</td></tr>
+          <tr><td>2</td><td><code>0xA0</code> = 1010 000<b>0</b></td><td>主机</td><td>点名 0x50，方向位 0 = 我要写</td></tr>
+          <tr><td>3</td><td>ACK (0)</td><td class="win">从机</td><td>0x50 这颗说"是我，我在"</td></tr>
+          <tr><td>4</td><td><code>0x10</code></td><td>主机</td><td><b>第二个字节 = 寄存器地址</b>（不是数据）</td></tr>
+          <tr><td>5</td><td>ACK (0)</td><td class="win">从机</td><td>寄存器地址收到，指针已经指好</td></tr>
+          <tr><td>6</td><td><code>0x5A</code></td><td>主机</td><td>要写进该寄存器的值</td></tr>
+          <tr><td>7</td><td>ACK (0)</td><td class="win">从机</td><td>数据已接收</td></tr>
+          <tr><td>8</td><td>STOP</td><td>主机</td><td>释放总线，这笔交易结束</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>波形 ② 读一个寄存器（含重复起始）</h3>
+    <p>目标：读回 <code>0x10</code> 号寄存器，期望得到 <code>0x5A</code>。注意中间出现了<strong>重复起始 Sr</strong>，它是"读"的关键，也是新手最容易漏掉的一段。</p>
+
+    <div class="wave" data-wave="frame-read" data-play="0"></div>
+
+    <div class="callout tip">
+      <span class="ct">为什么读一定要 Sr，不能 STOP 再 START</span>
+      <p>从机的"寄存器地址指针"是内部状态。完整流程必须是：<strong>先写（告诉它你要读哪个寄存器）→ 再读（把它取回来）</strong>。如果你在中间发 STOP，从机会认为这笔交易彻底结束，<strong>很多器件会把刚设好的指针复位回 0</strong>，于是你读回来的是 0 号寄存器的内容，而不是 0x10 的。</p>
+      <p>重复起始 Sr 的作用就是：<strong>在不结束交易的前提下，把方向位从 0 翻成 1</strong>。所以读一个寄存器的波形是"写序列 + Sr + 读序列"的拼接，中间没有 STOP。</p>
+    </div>
+
+    <h3>波形 ③ 读不到应答（排错最常见）</h3>
+    <p>这是上板第一天最可能抓到的波形：只有 START、地址、NACK、STOP，后面什么都没有。</p>
+
+    <div class="wave" data-wave="frame-nack" data-play="0"></div>
+    <p><b>怎么读这张图：</b>主机把 <code>0xA0</code> 发完，在第 9 个时钟释放 SDA 等应答 —— 但 SDA 一直是高（灰色虚线，没人拉低）。这说明<strong>总线上没有任何一颗芯片认这个地址</strong>。主机此时正确做法是发 STOP 放弃，而不是继续硬发寄存器地址。</p>
+    <p class="small muted">排查顺序：① 地址填错（7 位 / 8 位混用，最常见）→ ② 地址引脚接法与代码不符 → ③ 没上电 / VDDIO 电压不对 → ④ SDA / SCL 接反 → ⑤ 没有上拉电阻（线永远拉不高，或永远读不到 1）→ ⑥ 芯片是 10 位地址模式。</p>
+
+    <h3>逐段走一遍读序列</h3>
+    <p>把波形 ② 拆成 11 步，逐步看每一步"谁在驱动 SDA、这一步在干什么"，并同步看对应的 HAL 调用：</p>
+
+    <div class="sim">
+      <div class="sim-head">
+        <b>完整帧步进器</b>
+        <span class="tag orange">读一个寄存器</span>
+        <span class="spacer"></span>
+        <span class="play-note" id="frame-idx">第 0 / 11 步</span>
+      </div>
+      <div class="sim-body">
+        <div class="sim-left">
+          <div class="framebar" id="frame-cells"></div>
+          <div class="frame-play">
+            <button class="btn" type="button" id="frame-next">下一步 ›</button>
+            <button class="btn ghost" type="button" id="frame-auto">自动播放</button>
+            <button class="btn ghost" type="button" id="frame-reset">重置</button>
+          </div>
+          <div class="readout c2" style="margin-top:12px">
+            <div><span class="k">当前阶段</span><span class="v" id="frame-phase" style="font-size:13px">待开始</span></div>
+            <div><span class="k">SDA 驱动方</span><span class="v" id="frame-who" style="font-size:13px">—</span></div>
+          </div>
+          <div class="note-line" id="frame-note">点"下一步"。注意第 6 步的重复起始：它不是新的通信，只是把方向位翻成"读"。</div>
+        </div>
+        <div class="sim-right">
+          <h4>这一步对应的代码</h4>
+          <div class="code-card" style="margin:0">
+            <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">当前行高亮</span><button class="copy-btn" type="button">复制</button></div>
+<pre><code id="frame-code">/* 一次"读寄存器"在 HAL 里是一行，但它内部就是这 11 步 */
+HAL_I2C_Mem_Read(&amp;hi2c1, 0xA1, 0x10,
+                 I2C_MEMADD_SIZE_8BIT, &amp;val, 1, 100);
+
+/* 等价的逐段写法（能看清 START / 地址 / Sr / NACK 各在哪）： */
+HAL_I2C_Master_Transmit(&amp;hi2c1, 0xA0, &amp;reg, 1, 100);  /* S Addr+W ACK Reg ACK */
+HAL_I2C_Master_Receive (&amp;hi2c1, 0xA1, &amp;val, 1, 100);  /* Sr Addr+R ACK Data NACK P */</code></pre>
+          </div>
+          <p class="small muted" style="margin-top:10px">注意上面"等价写法"其实有个隐患：<code>Transmit</code> 结尾会自动发 <strong>STOP</strong>，所以它不是真正的重复起始。要严格产生 Sr 波形，得用 <code>HAL_I2C_Master_Seq_Transmit_IT()</code> + <code>Seq_Receive_IT()</code>，或者在 CubeMX 里用 <code>Mem_Read</code>（它内部就是 Sr 序列）。</p>
+        </div>
+      </div>
+    </div>
+
+    <h3>连续读多个字节：ACK 与 NACK 的分界</h3>
+    <p>很多器件支持"地址自动递增"：只要给一个起始寄存器，从机就会一个字节一个字节往外送。波形就是"地址 + 寄存器 + Sr + 地址读"后面接 N 个数据字节：</p>
+
+    <div class="wave" data-wave="frame-burst" data-play="0"></div>
+
+    <div class="grid grid-2">
+      <div class="card teal">
+        <h4>前 N-1 个字节：主机发 ACK</h4>
+        <p>每收到一个字节，主机在第 9 个时钟<strong>拉低 SDA</strong>（此时接收方是主机，见 06 节），意思是"继续发下一个"。从机看到 ACK，内部指针自增，接着发下一字节。</p>
+      </div>
+      <div class="card red">
+        <h4>第 N 个字节：主机必须发 NACK</h4>
+        <p>最后一个字节之后，主机<strong>释放 SDA</strong>（读回 1），意思是"够了，停"。<b>不发 NACK 的后果</b>：从机以为你还要，继续驱动 SDA 发下一字节，与主机自己的读动作撞在一起，数据全乱。</p>
+      </div>
+    </div>
+
+    <div class="analogy">
+      <span class="label">一句话记住 burst 读</span>
+      <p>ACK 是"还有吗？有，给我"，NACK 是"够了，就到这"。<strong>接收方决定什么时候喊停</strong>，所以 NACK 一定由主机在最后一个字节后发出 —— 而不是出错才发。</p>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">burst 读 3 字节：HAL 一行 vs 模拟 I2C 展开</span><button class="copy-btn" type="button">复制</button></div>
+<pre><code>/* —— HAL：这一行内部就是完整 Sr + ACK×(N-1) + NACK —— */
+uint8_t buf[3];
+HAL_I2C_Mem_Read(&amp;hi2c1, 0xA1, 0x10, I2C_MEMADD_SIZE_8BIT, buf, 3, 200);
+
+/* —— 模拟 I2C：把 ACK/NACK 的分界写清楚，这才是理解协议层的写法 —— */
+void I2C_Read_Burst(uint8_t addr7, uint8_t reg, uint8_t *buf, uint16_t len)
+{
+    I2C_Start();                            /* START                        */
+    I2C_SendByte((addr7 &lt;&lt; 1) | 0);         /* 从机地址 + 写(0)             */
+    I2C_ReadAck();                          /* 从机 ACK                     */
+    I2C_SendByte(reg);                      /* 寄存器地址 = 第二个字节      */
+    I2C_ReadAck();                          /* 从机 ACK                     */
+
+    I2C_Start();                            /* ★ 重复起始 Sr，不发 STOP     */
+    I2C_SendByte((addr7 &lt;&lt; 1) | 1);         /* 从机地址 + 读(1)             */
+    I2C_ReadAck();                          /* 从机 ACK                     */
+
+    for (uint16_t i = 0; i &lt; len; i++) {
+        buf[i] = I2C_ReadByte(i &lt; len - 1 ? 1 : 0);
+        /*                       ^^^^^^^^^^^^^^^
+         *   前 len-1 个发 ACK，最后一个发 NACK
+         *   约定：I2C_ReadByte(1) = 发 ACK 继续读；I2C_ReadByte(0) = 发 NACK 停 */
+    }
+
+    I2C_Stop();                             /* STOP                         */
+}</code></pre>
+    </div>
+    <p class="code-note">那个三元表达式 <code>i &lt; len - 1 ? 1 : 0</code> 就是本节整张波形的核心：<strong>"要不要让从机继续发"这个决定，藏在最后一个字节的应答位里</strong>。把它写成恒定发 ACK，就会得到"从机一直发、数组越界"的经典故障；反过来恒定发 NACK，就只读得到第一个字节。</p>
+  </div>
+</section>
+
+<section id="vs-uart">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">10</div>
+      <div class="section-title">
+        <p class="kicker">Q1</p>
+        <h2>都是两根线，为什么一个能挂十几个，一个只能一对一</h2>
+        <p class="lead">I2C 和 UART 看起来太像了：都是串行、都是"两根线"、都能收发。但<b>两根线的性质完全不同</b>——一根是共享介质，一根是专用通路，这一节把差别讲透。</p>
+      </div>
+    </div>
+
+    <h3>差别在"这两根线归谁"</h3>
+
+    <figure class="figure flush">
+      <svg viewBox="0 0 1120 330" role="img" aria-label="I2C 共享总线与 UART 点对点连接的拓扑对比">
+        <rect x="0" y="0" width="1120" height="330" class="svg-panel" rx="10"/>
+
+        <line x1="20" y1="40" x2="20" y2="300" stroke="#d9d1c1" stroke-width="1.2" stroke-dasharray="5 5"/>
+
+        <text x="280" y="66" class="svg-teal" font-size="14" text-anchor="middle" font-weight="700">I2C：两根线是「共享」的</text>
+        <rect x="40" y="120" width="110" height="60" rx="10" class="svg-card"/>
+        <text x="95" y="146" class="svg-ink" font-size="12.5" text-anchor="middle" font-weight="700">MCU</text>
+        <text x="95" y="164" class="svg-muted" font-size="10" text-anchor="middle">主机</text>
+        <line x1="150" y1="138" x2="470" y2="138" stroke="#0f766e" stroke-width="3"/>
+        <line x1="150" y1="162" x2="470" y2="162" stroke="#b45309" stroke-width="3"/>
+        <text x="478" y="142" class="svg-muted" font-size="10.5">SCL</text>
+        <text x="478" y="166" class="svg-muted" font-size="10.5">SDA</text>
+        <g>
+          <rect x="200" y="200" width="80" height="42" rx="8" class="svg-card"/>
+          <text x="240" y="226" class="svg-muted" font-size="10" text-anchor="middle">从机 0x68</text>
+          <line x1="220" y1="200" x2="220" y2="138" stroke="#0f766e" stroke-width="1.8"/>
+          <line x1="260" y1="200" x2="260" y2="162" stroke="#b45309" stroke-width="1.8"/>
+        </g>
+        <g>
+          <rect x="310" y="200" width="80" height="42" rx="8" class="svg-card"/>
+          <text x="350" y="226" class="svg-muted" font-size="10" text-anchor="middle">从机 0x50</text>
+          <line x1="330" y1="200" x2="330" y2="138" stroke="#0f766e" stroke-width="1.8"/>
+          <line x1="370" y1="200" x2="370" y2="162" stroke="#b45309" stroke-width="1.8"/>
+        </g>
+        <g>
+          <rect x="420" y="200" width="80" height="42" rx="8" class="svg-card"/>
+          <text x="460" y="226" class="svg-muted" font-size="10" text-anchor="middle">从机 0x3C</text>
+          <line x1="440" y1="200" x2="440" y2="138" stroke="#0f766e" stroke-width="1.8"/>
+          <line x1="480" y1="200" x2="480" y2="162" stroke="#b45309" stroke-width="1.8"/>
+        </g>
+        <text x="280" y="278" class="svg-muted" font-size="11" text-anchor="middle">同一对线，所有设备并联；靠「地址」点名区分</text>
+        <text x="280" y="298" class="svg-teal" font-size="11.5" text-anchor="middle" font-weight="700">所以能一主多从 —— 代价是必须开漏 + 线与</text>
+
+        <text x="830" y="66" class="svg-orange" font-size="14" text-anchor="middle" font-weight="700">UART：两根线是「独占」的</text>
+        <rect x="590" y="120" width="130" height="70" rx="10" class="svg-card"/>
+        <text x="655" y="150" class="svg-ink" font-size="12.5" text-anchor="middle" font-weight="700">设备 1</text>
+        <text x="655" y="170" class="svg-muted" font-size="10" text-anchor="middle">TX　　RX</text>
+        <rect x="900" y="120" width="130" height="70" rx="10" class="svg-card"/>
+        <text x="965" y="150" class="svg-ink" font-size="12.5" text-anchor="middle" font-weight="700">设备 2</text>
+        <text x="965" y="170" class="svg-muted" font-size="10" text-anchor="middle">RX　　TX</text>
+        <path d="M720 142 H900" stroke="#b45309" stroke-width="2.6" marker-end="url(#u-ar)"/>
+        <path d="M900 168 H720" stroke="#b45309" stroke-width="2.6" marker-end="url(#u-ar)"/>
+        <text x="810" y="132" class="svg-muted" font-size="10.5" text-anchor="middle">TX → RX</text>
+        <text x="810" y="188" class="svg-muted" font-size="10.5" text-anchor="middle">TX → RX</text>
+        <text x="830" y="230" class="svg-muted" font-size="11" text-anchor="middle">每根线只属于一对设备，且方向是焊死的</text>
+        <text x="830" y="250" class="svg-muted" font-size="11" text-anchor="middle">没有地址概念：线连到谁，就是和谁说话</text>
+        <text x="830" y="298" class="svg-orange" font-size="11.5" text-anchor="middle" font-weight="700">所以只能点对点 —— 好处是两根同时动，全双工</text>
+
+        <defs>
+          <marker id="u-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#b45309"/></marker>
+        </defs>
+      </svg>
+      <figcaption>这就是 Q1 的答案：<b>I2C 的两根线是"共享介质"，UART 的两根线是"专用通路"</b>。共享才能多设备，但共享就必须解决冲突，于是引出开漏、线与、应答、地址这一整套机制；独占不需要仲裁，所以 UART 一个应答位都没有。</figcaption>
+    </figure>
+
+    <h3>逐项对照</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>特性</th><th>I2C</th><th>UART</th></tr></thead>
+        <tbody>
+          <tr><td><b>线数</b></td><td>2 根信号线（SCL + SDA）+ GND</td><td>2 根信号线（TX + RX）+ GND</td></tr>
+          <tr><td><b>线的归属</b></td><td class="win">共享总线，所有设备并联</td><td>独占点对点，一一对应</td></tr>
+          <tr><td><b>同步方式</b></td><td class="win">同步：SCL 就是时钟，边沿即节拍</td><td>异步：没有时钟线，双方各自数波特率</td></tr>
+          <tr><td><b>速率必须约定吗</b></td><td>不用，从机跟着 SCL 走</td><td class="lose">必须，且两边一模一样，差 2% 就开始出错</td></tr>
+          <tr><td><b>双工</b></td><td>半双工（同一时刻 SDA 只单向）</td><td class="win">全双工（TX/RX 同时收发）</td></tr>
+          <tr><td><b>拓扑</b></td><td>总线型，一主多从 / 多主多从</td><td>点对点（多设备要多个 UART 或加转接）</td></tr>
+          <tr><td><b>输出结构</b></td><td>开漏 + 上拉（只能拉低）</td><td>推挽（能主动驱高驱低）</td></tr>
+          <tr><td><b>寻址</b></td><td class="win">软件寻址：第一个字节发 7 位地址</td><td>无寻址：靠物理连线决定"和谁说话"</td></tr>
+          <tr><td><b>位顺序</b></td><td>MSB 先行（高位先发）</td><td class="lose">LSB 先行（低位先发）—— 正好相反</td></tr>
+          <tr><td><b>帧结构</b></td><td>8 位数据 + 1 位应答，边界靠 START/STOP</td><td>起始位 + 8 数据 + 校验(可选) + 停止位</td></tr>
+          <tr><td><b>错误检测</b></td><td>只有 ACK，无 CRC</td><td>可选奇偶校验，同样无 CRC</td></tr>
+          <tr><td><b>典型速率</b></td><td>100k / 400k / 1M（板内）</td><td>9600 – 921600 bps，可跑到 M 级</td></tr>
+          <tr><td><b>传输距离</b></td><td>板内，几厘米到 1 米；受线电容限制</td><td>板内短；配 RS232/RS485 可到十几米到上千米</td></tr>
+          <tr><td><b>典型用途</b></td><td>MPU6050、OLED、EEPROM、ADC 等板内传感器</td><td>调试打印、蓝牙、GPS、上位机命令</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>波形放一起看：同一个 0x41</h3>
+    <p>两边都传 <code>0x41</code>，差别一眼可见 —— UART 自己造节拍、低位先发、没有应答；I2C 有时钟线、高位先发、末尾多一位 ACK。</p>
+
+    <h4>UART：一帧 8N1（只有一根数据线）</h4>
+    <div class="wave" data-wave="uart-frame"></div>
+    <p class="small muted">节拍靠"波特率"这个约定：115200 bps 时每位约 8.68 µs，双方必须一致。没有时钟线，也没有应答位。</p>
+
+    <h4>I2C：一个字节 + 应答（有时钟线）</h4>
+    <div class="wave" data-wave="write-byte-41"></div>
+    <p class="small muted">节拍由 SCL 给出，从机完全跟着走；8 位之后强制多一个应答位。</p>
+
+    <div class="callout warn">
+      <span class="ct">位顺序正好相反，别记混</span>
+      <p>I2C 是 <b>MSB 先行</b>（高位先发），UART 是 <b>LSB 先行</b>（低位先发）。所以同一个 <code>0xA3</code>，I2C 线上是 <code>1010 0011</code> 从左往右，UART 线上是 <code>1100 1010</code>（反着来）。做协议转换或抓包分析时，这是最容易把自己绕晕的一处。</p>
+    </div>
+
+    <h3>常见说法："一次只需要一根线"</h3>
+    <div class="split">
+      <div class="card orange">
+        <h4>说法要修一下</h4>
+        <p>"一次只需要一根线传输数据"想表达的意思是对的，但严格说法应该是：<strong>I2C 同一时刻只有一个方向在传数据（半双工），但通信全程始终用到 SDA 这一根数据线</strong>。</p>
+        <p class="small">"只需要一根"容易被理解成"只用一根线就够了"——其实还必须有 SCL，否则从机不知道什么时候采样。</p>
+      </div>
+      <div class="card teal">
+        <h4>对比 UART 的"两根都要"</h4>
+        <p>UART 确实"两根都要"：要同时用 TX 和 RX 才能双向。所以两者真正的对比是：</p>
+        <p class="small"><b>I2C：1 根数据线 + 1 根时钟线，数据线分时双向。</b><br><b>UART：2 根数据线，方向焊死，同时双向，没有时钟线。</b></p>
+      </div>
+    </div>
+
+    <h3>选型：什么时候用哪个</h3>
+    <div class="grid grid-3">
+      <div class="card teal">
+        <h4>选 I2C，当你…</h4>
+        <ul>
+          <li>板内多个传感器，引脚紧张</li>
+          <li>设备数 &gt; 可用 UART 数</li>
+          <li>速率要求不高（&lt; 400 kHz 足够）</li>
+          <li>需要"点名"式访问不同器件</li>
+        </ul>
+      </div>
+      <div class="card orange">
+        <h4>选 UART，当你…</h4>
+        <ul>
+          <li>要和外部/上位机/模块通信</li>
+          <li>需要全双工（边发边收）</li>
+          <li>要打印调试（最简单，不需要协议栈）</li>
+          <li>距离较远（配 RS485/RS232）</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4>两者都不够用时</h4>
+        <p>多主、远距离、高速、多节点 → 看 CAN / RS485 / SPI+片选 / 以太网。你仓库里 SPI（OLED、W25Q）就是"I2C 嫌慢"时的答案。</p>
+      </div>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">同一个 F407，两种外设的初始化并排看</span><button class="copy-btn" type="button">复制</button></div>
+<pre><code>/* ————— UART：核心参数是"双方约定的波特率" ————— */
+huart1.Instance          = USART1;
+huart1.Init.BaudRate     = 115200;      /* ★ 两边必须一模一样，没有时钟线 */
+huart1.Init.WordLength   = UART_WORDLENGTH_8B;
+huart1.Init.StopBits     = UART_STOPBITS_1;
+huart1.Init.Parity       = UART_PARITY_NONE;
+huart1.Init.Mode         = UART_MODE_TX_RX;   /* 全双工：两根同时用 */
+huart1.Init.HwFlowCtl    = UART_HWCONTROL_NONE;
+HAL_UART_Init(&amp;huart1);
+
+g.Pin = GPIO_PIN_9 | GPIO_PIN_10;
+g.Mode = GPIO_MODE_AF_PP;               /* ★ 推挽：UART 要主动驱高 */
+g.Pull = GPIO_NOPULL;
+g.Alternate = GPIO_AF7_USART1;
+HAL_GPIO_Init(GPIOA, &amp;g);
+
+
+/* ————— I2C：核心参数是"时钟频率"，不是波特率 ————— */
+hi2c1.Instance           = I2C1;
+hi2c1.Init.ClockSpeed    = 400000;      /* 这是我自己产生的时钟，不是约定 */
+hi2c1.Init.DutyCycle     = I2C_DUTYCYCLE_2;
+hi2c1.Init.OwnAddress1   = 0;           /* 单主机时填 0；多主才需要自己的地址 */
+hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;   /* ★ 7 位/10 位在这里定 */
+hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+HAL_I2C_Init(&amp;hi2c1);
+
+g.Pin = GPIO_PIN_8 | GPIO_PIN_9;
+g.Mode = GPIO_MODE_AF_OD;               /* ★ 开漏：I2C 只能拉低 */
+g.Pull = GPIO_NOPULL;                   /*   用外部 4.7k，别靠内部上拉 */
+g.Alternate = GPIO_AF4_I2C1;
+HAL_GPIO_Init(GPIOB, &amp;g);</code></pre>
+    </div>
+    <p class="code-note">两张表最本质的差别只有两处：<code>UART_MODE_TX_RX</code> + <code>GPIO_MODE_AF_PP</code>（推挽、两根同时用）对 <code>I2C_ADDRESSINGMODE_7BIT</code> + <code>GPIO_MODE_AF_OD</code>（开漏、一根分时双向 + 地址点名）。其余都是参数细节。</p>
+  </div>
+</section>
+
+<section id="stretch">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">11</div>
+      <div class="section-title">
+        <p class="kicker">进阶</p>
+        <h2>从机能不能反过来控制主机？</h2>
+        <p class="lead">05 节回答了"主机不主导数据内容"。这一节回答另一半：<b>从机确实有两种手段可以反过来牵制主机</b>——时钟拉伸和仲裁中的"0 赢"。它们都建立在同一个基础上：线与。</p>
+      </div>
+    </div>
+
+    <h3>时钟拉伸：从机按暂停键</h3>
+    <p>从机忙不过来的时候（内部 ADC 还在转换、FIFO 满了、固件更新中），它可以<strong>在主机释放 SCL 之后继续把 SCL 拉低</strong>。主机想产生下一个上升沿，却发现线还是低的——只能等。</p>
+
+    <div class="wave" data-wave="stretch" data-play="0"></div>
+
+    <div class="steps">
+      <div class="step"><div class="step-no">1</div><div class="step-body">
+        <h4>主机把 SCL 释放（开漏写 1 / 高阻）</h4>
+        <p>按正常流程，这一步之后线应该被上拉电阻拉高，进入采样窗口。</p>
+      </div></div>
+      <div class="step"><div class="step-no">2</div><div class="step-body">
+        <h4>但 SCL 仍然是低 —— 因为从机还按着</h4>
+        <p>线与的特性在这里生效：<strong>只要从机在拉低，主机释放也没用</strong>。这就是为什么 SCL 也必须开漏。</p>
+      </div></div>
+      <div class="step"><div class="step-no">3</div><div class="step-body">
+        <h4>主机必须回读 SCL，确认它真的变高了才继续</h4>
+        <p>这一步是重点：<strong>不能"写完就当下已经拉高"</strong>。硬件 I2C 外设自动做这件事（这也是它比模拟 I2C 更稳的原因）；模拟 I2C 需要你加一个 <code>while (SCL_READ() == 0);</code> 轮询。</p>
+      </div></div>
+      <div class="step"><div class="step-no">4</div><div class="step-body">
+        <h4>从机准备完毕，松开 SCL，线自己升上去</h4>
+        <p>通信继续，主机只是"多等了一会儿"，数据一个都没错。这就是拉伸的优雅之处：<strong>它不改变协议，只改变时间</strong>。</p>
+      </div></div>
+    </div>
+
+    <div class="callout tip">
+      <span class="ct">措辞 · "强下拉 / 弱上拉"</span>
+      <p>描述时钟拉伸时，准确的说法是：<strong>从机用"强下拉"保持 SCL 为低</strong>，而"弱"是形容上拉电阻的——上拉弱、下拉强，所以只要有一方在拉，线就在低。把这两个词用对，线与的所有现象就都能一句话解释清楚。</p>
+    </div>
+
+    <h3>总线仲裁：多主机时"0 赢"</h3>
+    <p>两个主机同时想通信怎么办？I2C 的做法很巧：<strong>让它们在总线上自然地比下去，比完不丢数据</strong>。</p>
+
+    <div class="wave" data-wave="arbitration" data-play="0"></div>
+
+    <div class="grid grid-2">
+      <div class="card teal">
+        <h4>规则：发 1 却读回 0，就退出</h4>
+        <p>每个主机在 SCL 高电平期间，一边驱动 SDA，一边<strong>回读</strong> SDA。如果它发的是 1（释放）但读回 0（有人拉低），说明另一个主机正在发 0 —— <strong>它立刻停止驱动、转成从机</strong>，等总线空闲后重试。</p>
+        <p class="small">因为线与"有 0 就是 0"，胜出的那个主机发的是 0，总线上也是 0，<strong>数据没有被破坏</strong>。</p>
+      </div>
+      <div class="card orange">
+        <h4>为什么地址阶段就分出胜负</h4>
+        <p>地址是 MSB 先行，所以<strong>高位先比</strong>。地址数值小的那个主机，会先在某个 0 位上把对方顶掉。这就是为什么规范规定 <code>0000 000</code> 和 <code>1111 111</code> 不能用作从机地址——它们会赢/输得太极端。</p>
+        <p class="small">仲裁只在 SDA 上逐位进行，SCL 由"当前正在驱动 0 的那个主机"保持低，天然同步。</p>
+      </div>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">模拟 I2C 里唯一必须补的防错：发完就回读</span><button class="copy-btn" type="button">复制</button></div>
+<pre><code>/* 时钟拉伸：主机释放 SCL 后，一定要确认它真的升上去了 */
+static void scl_release_and_wait(void)
+{
+    SCL_HIGH();                       /* 开漏写 1 = 释放，交给上拉 */
+
+    /* ★ 没有这一行，遇到会拉伸的从机就会采样太早、读出乱码 */
+    uint32_t guard = 0;
+    while (SCL_READ() == 0) {
+        if (++guard &gt; 100000U) {      /* 超时保护，别死等 */
+            error_count++;            /* 从机卡住了 / SCL 被短路到地 */
+            return;
+        }
+    }
+}
+
+/* 仲裁检查：发 1 却读回 0，说明有别人在发 0，本主机应退出 */
+static uint8_t arb_check(uint8_t sent)
+{
+    if (sent == 1 &amp;&amp; SDA_READ() == 0)
+        return 0;                     /* 仲裁失败：让出总线 */
+    return 1;                         /* 一致，继续 */
+}</code></pre>
+    </div>
+    <p class="code-note">这两段代码在单主机项目里<strong>永远不会触发</strong>，所以绝大多数例程都省略了它们（也顺手把 SCL 配成了推挽）。但知道它们存在很重要：<strong>硬件 I2C 外设帮你做了这两件事，模拟 I2C 没做</strong>——这就是"为什么换了 HAL 突然就好了"的根因。</p>
+
+    <div class="callout warn">
+      <span class="ct">拉伸的代价：超时</span>
+      <p>拉伸是无限期的，从机可以按多久都行（规范只建议 &lt; 25 ms）。所以 <code>HAL_I2C_Mem_Read()</code> 的 Timeout 参数不是摆设：如果从机固件卡死一直按着 SCL，主机就会一直等到超时并返回 <code>HAL_TIMEOUT</code>。调试时看到超时但波形上 START 正常，<strong>第一件事是量 SCL 有没有被按住不放</strong>。</p>
+    </div>
+  </div>
+</section>
+
+<section id="debug">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">12</div>
+      <div class="section-title">
+        <p class="kicker">排错</p>
+        <h2>I2C 排错清单：现象 → 根因 → 怎么改</h2>
+        <p class="lead">I2C 的 bug 几乎不报编译错误，只会表现成「读回来不对」或「卡住」。它的特点是<b>可观测性极好</b>：只要能看到两根线的电平，90% 的问题一眼就能定位。所以这份清单的顺序是：<b>先量电平，再看波形，最后改代码</b>。</p>
+      </div>
+    </div>
+
+    <h3>第一步：只看三个电平，不要看代码</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>静态测量点</th><th>正常值</th><th>不正常说明什么</th></tr></thead>
+        <tbody>
+          <tr><td>空闲时 SCL 对 GND</td><td>≈ 3.3 V（高）</td><td>为 0：<b>没上拉</b> / 上拉没接通电源 / SCL 被短路 / 从机卡住把时钟按住了</td></tr>
+          <tr><td>空闲时 SDA 对 GND</td><td>≈ 3.3 V（高）</td><td>为 0：同上，另外还要怀疑某个从机的 INT 引脚（很多 INT 也是开漏，会把 SDA 拉低吗？不会——但它会拉低自己那根线，别搞混）</td></tr>
+          <tr><td>上拉电阻靠电源侧</td><td>3.3 V</td><td>为 0：电源没接；有电压但线侧为 0：电阻虚焊或阻值错</td></tr>
+          <tr><td>从机 VCC / GND</td><td>3.3 V / 0 V</td><td>模块没上电，是所有「全 NACK」里最高频的原因</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>万用表这两档（直流电压 + 通断）能解决一半问题。<strong>这一步没通过就不要往下调代码</strong>，因为代码在物理层不成立时不会有任何正确行为。</p>
+
+    <h3>按现象查：6 种最常见的组合</h3>
+
+    <ul class="checklist">
+      <li class="bad"><b>每个地址都 NACK，一个设备都扫不到</b> → 根因：<b>上拉电阻缺失</b>（线一直是低，主机发不出正确波形）/ 从机没上电 / SDA-SCL 接反。改：先做上面那张电平表；再接反一次试试（成本 30 秒，收益经常是 30 分钟）。</li>
+      <li class="bad"><b>读回来全是 <code>0xFF</code></b> → 根因：<b>SDA 从没被拉低过</b>。模拟 I2C 里最典型的是「读之前忘了 <code>SDA_IN()</code>，但引脚又配成了输出 1」→ 线一直是高，8 位全读成 1。也可能是从机根本没驱动（地址不对，从机全程沉默）。改：检查 05 节那段 <code>I2C_ReadByte()</code> 的第 ② 步。</li>
+      <li class="bad"><b>读回来全是 <code>0x00</code></b> → 根因：<b>SDA 一直是低</b>（上拉没接 / 阻值太大 / 线被短路 / 从机复位未完就通信）。改：量 SDA 空闲电平；把上拉从 47k 换回 4.7k 再试。</li>
+      <li class="bad"><b>读到的值 = 自己刚写进去的值</b> → 根因：<b>SDA 方向没切</b>，主机一直在驱动这根线，从机的输出被顶掉了。改：<code>SDA_IN()</code>；硬件 I2C 则检查引脚模式是不是 <code>GPIO_MODE_AF_OD</code>。</li>
+      <li class="bad"><b><code>HAL_I2C_Mem_Read()</code> 返回 <code>HAL_ERROR</code>（不是超时）</b> → 根因：地址字节 <b>NACK</b>。改：确认 HAL 要的是 <b>8 位地址</b>（<code>0x68 → 0xD0</code>，见 07 节）；确认 AD0 实际接法。</li>
+      <li class="bad"><b>返回 <code>HAL_TIMEOUT</code>，而且 START 之后就没动静了</b> → 根因：<b>SCL 被从机按住</b>（时钟拉伸没等到头），或总线被上一次异常通信卡在中间状态。改：见下面「总线卡死恢复」。</li>
+      <li class="ok"><b>第一次读成功，后面全失败</b> → 根因：漏了 STOP 或漏了重复起始（寄存器指针状态残留）、或从机进了「等待下一个字节」的中间态。改：确认每一帧都成对出现 <code>S … P</code>。</li>
+      <li class="ok"><b>间歇性错误、偶发对不上</b> → 根因：<b>上拉太大 + 线太长/负载多</b>，上升沿太缓，采样点还没到阈值（04 节的 <code>t<sub>r</sub></code>）。改：减小上拉阻值、降低 SCL 频率、缩短走线，或加 <code>100pF–1nF</code> 到地滤毛刺。</li>
+    </ul>
+
+    <h3>总线卡死：那个「SCL 一直是低」的波形</h3>
+    <p>最常见的一种卡死：主机在中途复位（重新烧录程序），但从机的状态机还停在「我刚发了一位 0，等着你继续给我时钟」。于是从机死死按住 SCL，新程序一上来看到总线是忙的，永远发不出 START。</p>
+
+    <div class="wave" data-wave="stuck-low" data-play="0"></div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">总线恢复：9 个时钟 + STOP</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>void I2C_BusRecovery(void)
+{
+    uint8_t i;
+
+    SDA_HIGH();                          /* 先释放 SDA，避免误判成 START/STOP */
+
+    for (i = 0; i &lt; 9; i++) {            /* ★ 送满 9 个时钟：从机最多还在等第 9 位 */
+        SCL_LOW();   IIC_Delay(5);
+        SCL_HIGH();  IIC_Delay(5);
+    }
+
+    IIC_Delay(5);
+    I2C_Start();                         /* 一个干净的 START */
+    IIC_Delay(5);
+    I2C_Stop();                          /* 再一个 STOP：把从机状态机推回空闲 */
+}</code></pre>
+    </div>
+    <p class="code-note">为什么是 9 而不是 8？因为从机可能停在<strong>应答位</strong>上——那一字节它已经收满 8 位，正等第 9 个时钟来决定要不要释放 SDA。多给的时钟不会有害（没有 START 就不会被当成数据）。硬件 I2C 外设一般也提供 <code>HAL_I2C_DeInit()</code> + 重新 <code>Init()</code>，但那不一定能吐出恢复时钟，所以这段 GPIO 级别的代码仍然值得留着。</p>
+
+    <h3>先扫总线，再写业务代码</h3>
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">0x08–0x77 全扫描（07 节那条）</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>void I2C_ScanBus(I2C_HandleTypeDef *hi2c)
+{
+    uint8_t found = 0;
+
+    printf("   7bit  8bit(W)  8bit(R)\r\n");
+    for (uint8_t a = 0x08; a &lt;= 0x77; a++) {
+        if (HAL_I2C_IsDeviceReady(hi2c, (uint16_t)(a &lt;&lt; 1), 1, 5) == HAL_OK) {
+            printf("0x%02X  0x%02X     0x%02X   &lt;-- 在线\r\n",
+                   a, (uint8_t)(a &lt;&lt; 1), (uint8_t)((a &lt;&lt; 1) | 1U));
+            found++;
+        }
+    }
+    printf("共发现 %d 个从机\r\n", found);   /* 0 个 → 回到本节第一张电平表 */
+}</code></pre>
+    </div>
+    <div class="callout tip">
+      <span class="ct">这张表就是你的「地址真相」</span>
+      <p>扫描输出的那一列，直接抄进代码里当宏。它的价值不是「方便」，而是<b>它绕过了你对 datasheet 的所有误读</b>——AD0 到底接的高还是低、这块板是不是用了 0x69、上拉够不够，都会在这一点上一次看清。</p>
+    </div>
+
+    <h3>看不到波形时的最低成本手段</h3>
+    <div class="grid grid-2">
+      <div class="card teal">
+        <span class="tag teal">没有逻辑分析仪</span>
+        <h4>把 SCL/SDA 接 LED，或用万用表看平均值</h4>
+        <p>通信进行中，两根线的直流平均值应该明显低于 3.3 V（占空比 ≈ 50% 时约 1.65 V）。如果平均值 = 3.3 V，说明根本没时钟输出；= 0 V，说明线被按住。</p>
+      </div>
+      <div class="card orange">
+        <span class="tag orange">只有示波器</span>
+        <h4>单次触发抓 START</h4>
+        <p>触发设成「SCL 高电平期间 SDA 下降」——这就是 03 节那条唯一保留的边沿。抓到 START 就说明主机动作对了，接下来看第 9 个时钟有没有被拉低。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="cheat">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">13</div>
+      <div class="section-title">
+        <p class="kicker">速查</p>
+        <h2>一页背下来 &amp; 5 道自测题</h2>
+        <p class="lead">这一节没有新知识，只有<b>应该能脱口而出</b>的东西。打印出来贴在工作台上，比再翻一遍正文快。</p>
+      </div>
+    </div>
+
+    <h3>协议规则：一句话版</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>规则</th><th>一句话</th><th>为什么</th><th>对应节</th></tr></thead>
+        <tbody>
+          <tr><td>输出结构</td><td>只能拉低，不能驱动高</td><td>开漏 + 弱上拉 → 线与</td><td><a href="#bus">01</a> / <a href="#and">02</a></td></tr>
+          <tr><td>START</td><td>SCL 高时 SDA 下降</td><td>SCL 高期间不许改数据，这条边被保留作边界</td><td><a href="#cond">03</a></td></tr>
+          <tr><td>STOP</td><td>SCL 高时 SDA 上升</td><td>同上</td><td><a href="#cond">03</a></td></tr>
+          <tr><td>数据窗口</td><td>SCL 低时放数据，SCL 高时读数据</td><td>高电平期间必须稳定才能采样</td><td><a href="#valid">04</a></td></tr>
+          <tr><td>位序</td><td>MSB first（和 UART 的 LSB first 相反）</td><td>——</td><td><a href="#byte">05</a> / <a href="#vs-uart">10</a></td></tr>
+          <tr><td>应答</td><td>第 9 个时钟，永远由<b>接收方</b>驱动</td><td>「发送应答/接收应答」只是主机视角</td><td><a href="#ack">06</a></td></tr>
+          <tr><td>地址</td><td>7 位 + 1 位读写，共 8 位上线</td><td>HAL/CubeMX 要填<b>左移后的 8 位</b></td><td><a href="#addr">07</a></td></tr>
+          <tr><td>同型号</td><td>引脚 → 多路复用器 → 使能 → 型号</td><td>地址空间只有 128 个，靠分层复用来扩</td><td><a href="#conflict">08</a></td></tr>
+          <tr><td>读寄存器</td><td>S Addr+W A Reg <b>Sr</b> Addr+R A Data NACK P</td><td>STOP 会让从机丢掉寄存器指针</td><td><a href="#frame">09</a></td></tr>
+          <tr><td>拉伸</td><td>从机可以按住 SCL 让主机等</td><td>所以 SCL 也必须开漏</td><td><a href="#stretch">11</a></td></tr>
+          <tr><td>仲裁</td><td>发 1 读回 0 的那个主机退出；<b>0 赢</b></td><td>线与天然给出正确结果，不丢数据</td><td><a href="#and">02</a> / <a href="#stretch">11</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>数值速查</h3>
+    <div class="grid grid-3">
+      <div class="card teal">
+        <span class="tag teal">速率</span>
+        <h4>100k / 400k / 1M / 3.4M</h4>
+        <p>标准 / 快速 / 快速模式+ / 高速。普中、江科大的例程基本停在 100k–400k。</p>
+        <p class="small">总线电容上限：标准/快速模式 <b>400 pF</b>。</p>
+      </div>
+      <div class="card orange">
+        <span class="tag orange">上拉</span>
+        <h4>4.7k（100k）/ 2.2k（400k）</h4>
+        <p><code>4.7k</code> 是标准模式的教科书答案。负载多、线长就往下调。</p>
+        <p class="small">下限受灌电流限制：规范取 0.3 V / 3 mA ≈ <b>100 Ω</b>。</p>
+      </div>
+      <div class="card blue">
+        <span class="tag blue">时间</span>
+        <h4>标准模式一位 ≈ 10 µs</h4>
+        <p>SCL 周期 10 µs：低 ≥ 4.7 µs，高 ≥ 4.0 µs；START/STOP 建立 ≥ 4.7 µs。</p>
+        <p class="small">模拟 I2C 里那些 <code>IIC_Delay(4)</code> 就是照着这几个数凑的。</p>
+      </div>
+    </div>
+
+    <h3>5 道自测题</h3>
+    <details class="ex">
+      <summary><span class="qno">1</span>为什么 I2C 必须用开漏输出，而 UART 用推挽？</summary>
+      <div class="ans">
+        <p>因为 I2C 是<b>多设备共享一根线</b>：如果谁都能驱动高，两个设备一个输出 1 一个输出 0 就形成直通电流、电平由「谁力气大」决定，通信彻底失效。开漏只有「拉低 / 释放」两种状态，配合弱上拉得到线与：<b>有 0 就是 0</b>，谁也不会损坏谁。</p>
+        <p class="small muted">UART 是<b>点对点、方向固定</b>（TX→RX），任何时刻线上只有一个驱动者，所以推挽更好——边沿更陡、能跑更高波特率。</p>
+      </div>
+    </details>
+    <details class="ex">
+      <summary><span class="qno">2</span>主机发送数据时自己主导，主机接收数据时也是自己主导吗？</summary>
+      <div class="ans">
+        <p>要分三层（这是你问 3 的完整答案）：<b>时序</b>永远由主机主导——时钟一直是主机给的（从机只能按住不放，不能自己产生时钟）；<b>数据内容</b>由「当前发送方」主导——写时是主机，读时是从机；<b>应答位</b>由「当前接收方」主导——所以写时是主机读、从机应答，读时是主机读并自己发应答。</p>
+        <p class="small muted">一句话：<b>主机永远主导节奏，但不一定主导内容。</b></p>
+      </div>
+    </details>
+    <details class="ex">
+      <summary><span class="qno">3</span>数据手册写 <code>0x68</code>，CubeMX 里为什么要填 <code>0xD0</code>？</summary>
+      <div class="ans">
+        <p><code>0x68</code> 是 7 位地址（文档口径），<code>0xD0 = 0x68 &lt;&lt; 1</code> 是它上线时第一个字节的 8 位口径（R/W=0）。ST 的 HAL 与 CubeMX 采用 <b>8 位地址</b>，直接填 <code>0x68</code> 会让主机在线上发出 <code>0x34</code>，于是永远 NACK。</p>
+        <p class="small muted">自查：<code>0x68 → 二进制 110 1000</code>，上线字节 <code>1101 000|R/W</code>，写就是 <code>1101 0000 = 0xD0</code>。用 07 节那个计算器验一遍。</p>
+      </div>
+    </details>
+    <details class="ex">
+      <summary><span class="qno">4</span>一次 burst 读 14 个字节，第 9 个时钟的 SDA 是谁在驱动？为什么？</summary>
+      <div class="ans">
+        <p><b>主机</b>。因为 burst 读时数据是从机发给主机，接收方是主机，应答永远由接收方发。前 13 个字节主机在第 9 个时钟把 SDA 拉低（ACK），第 14 个字节主机释放 SDA（NACK），随后 STOP。</p>
+        <p class="small muted">所以「主机不能驱动 SDA」这句话是错的——主机只是<b>在每个字节的前 8 位</b>可能不驱动，第 9 位几乎总在驱动（读时）或释放（读时最后一字节）。</p>
+      </div>
+    </details>
+    <details class="ex">
+      <summary><span class="qno">5</span>调试时读回来一直是 <code>0xFF</code>，你按什么顺序排查？</summary>
+      <div class="ans">
+        <p>顺序是「先物理、再时序、最后代码」：① 空闲电平——SCL/SDA 都应为高，如果都高，线没问题；② 有没有第 9 个时钟被拉低——没有就是地址/上拉/供电，是 12 节第一类；③ 有 ACK 但数据全 1——查<b>读之前有没有把 SDA 切成输入</b>（<code>SDA_IN()</code>），或者硬件 I2C 的引脚模式有没有配成 <code>AF_OD</code> 而不是 <code>AF_PP</code>。</p>
+        <p class="small muted">看到 <code>0xFF</code> 就怀疑代码，是新人最浪费时间的一条路径。<b>先量线。</b></p>
+      </div>
+    </details>
+
+    <div class="callout quote">
+      <span class="ct">接着往下学</span>
+      <p>协议层到这里就闭环了。下一层是<b>把它变成能跑的代码</b>：用 GPIO 怎么一步步敲出波形、硬件外设的移位寄存器怎么替你发、MPU6050 的寄存器表和 14 字节 burst 读怎么写 —— 都在同一个文件夹里的 <a href="02-I2C实现图解.html">《02 · I2C 实现图解：软件模拟与硬件外设》</a>，代码从标准库一路给到 HAL。</p>
+    </div>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="wrap">
+    <p><b>相关文档：</b></p>
+    <div class="links">
+      <a href="IIC通信教程.docx">IIC通信教程.docx（整理稿）</a>
+      <a href="../USART/USART串口通信图解教程.html">USART 串口通信图解教程（同系列）</a>
+      <a href="../PID/">PID 算法图解教程（同系列）</a>
+    </div>
+    <p style="margin-top:14px">协议口径以 NXP <i>I2C-bus specification and user manual</i>（UM10204）与 ST STM32F4 RM0090 / HAL I2C 源码为准；页面里每一张波形都是按 <code>WAVES</code> 数据表渲染的矢量图，不是截图。两处容易写错的地方单独标了：<b>SCL 与 SDA 都必须是开漏</b>（01 节）、<b>AD0 接高为 1、接低为 0</b>（07 节）。</p>
+    <p class="small">协议层 · 单文件、可离线打开 · 波形由 <code>WAVES</code> 数据表渲染，非手绘</p>
+  </div>
+</footer>
+
+<!-- =====================================================================
+  维护说明（改这个文件前先看这一段）
+
+  正文章节：00 map / 01 bus / 02 and / 03 cond / 04 valid / 05 byte
+            06 ack / 07 addr / 08 conflict / 09 frame / 10 vs-uart
+            11 stretch / 12 debug / 13 cheat + footer
+  正文用到的 data-wave（必须与 WAVES 里的键同名）：
+    hero, overview-frame, start-stop, bit-window, player, write-byte,
+    read-byte, write-byte-41, ack-from-slave, ack-from-master,
+    frame-write, frame-read, frame-nack, frame-burst, uart-frame,
+    stretch, arbitration, stuck-low
+
+  交互组件必须接管的 DOM id：
+    线与演示器  and-switches and-all-hz and-ack-demo and-level and-low and-who and-note
+    字节播放器  byte-mode byte-input byte-strip byte-play byte-step byte-reset
+                byte-phase byte-drv byte-note
+    地址计算器  addr-preset addr-input addr-ad0 addr-bits addr-note
+                addr-7hex addr-w addr-r addr-hal addr-7bin addr-wire
+                code-a7 code-aw code-ar code-hal1 code-hal2
+    帧步进器    frame-cells frame-next frame-auto frame-reset
+                frame-idx frame-phase frame-who frame-note frame-code
+    页面        progress  +  所有 section id 与侧栏 href 一一对应
+
+  加一张波形的做法：往 WAVES 里加一条 { title, alt, slots, marks, cap }，
+  正文里写 <div class="wave" data-wave="键名"></div> 即可，不用碰 SVG。
+
+  改 WAVES 时的坑（都踩过）：
+    a) marks/over 里的 a、b 是 slot 下标（不是时钟数、不是像素）。
+       超出 slots 长度的下标会被静默丢弃、不报错，标注就直接消失。
+       一个 slot 内部要分段标注时，把它拆成多个 slot（见 stuck-low）。
+    b) 所有交互组件住在同一个外层 IIFE 里，其中一个抛错会让后面的组件
+       （帧步进器、进度条、侧栏高亮、淡入）全部静默不执行。
+       改完请在浏览器里确认 #frame-cells 有 11 个 .fcell、.reveal 有元素。
+===================================================================== -->
+
+<script>
+(function () {
+  'use strict';
+
+  /* ================================================================= *
+   * 0. 通用小工具
+   * ================================================================= */
+  function $(id) { return document.getElementById(id); }
+  function el(sel, root) { return (root || document).querySelector(sel); }
+  function els(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function hx(n) { return '0x' + (n & 0xFF).toString(16).toUpperCase(); }
+
+  var REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ================================================================= *
+   * 0.1 极简 C 语法高亮
+   *     只为了在深色卡片上把"注释 / 关键字 / 字符串 / 数字 / 宏"分开，
+   *     不追求完整的词法分析；对 C 片段足够。
+   * ================================================================= */
+  var KW = {};
+  ('if else for while do switch case default break continue return goto sizeof ' +
+   'static const volatile extern register inline struct union enum typedef ' +
+   'void int char short long float double signed unsigned').split(' ').forEach(function (k) { KW[k] = 1; });
+
+  function hlSpan(cls, text) { return '<span class="' + cls + '">' + esc(text) + '</span>'; }
+
+  function highlightText(src) {
+    var out = '', i = 0, m;
+    var re = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[ \t]*[A-Za-z_]+|0[xX][0-9A-Fa-f]+|\b\d+(?:\.\d+)?[uUlLfF]?\b|[A-Za-z_]\w*/g;
+    while ((m = re.exec(src))) {
+      if (m.index > i) out += esc(src.slice(i, m.index));
+      var t = m[0], c = '';
+      if (t.slice(0, 2) === '/*' || t.slice(0, 2) === '//') c = 'c';
+      else if (t.charAt(0) === '"' || t.charAt(0) === "'") c = 's';
+      else if (t.charAt(0) === '#') c = 'p';
+      else if (/^0[xX]/.test(t) || /^\d/.test(t)) c = 'n';
+      else if (KW[t]) c = 'k';
+      else if (/^\s*\(/.test(src.slice(m.index + t.length, m.index + t.length + 2))) c = 'f';
+      else if (/^(?:[A-Z][A-Z0-9_]{2,})$/.test(t) || /^(?:uint\d+_t|int\d+_t|bool|NULL|true|false)$/.test(t)) c = 't';
+      out += c ? hlSpan(c, t) : esc(t);
+      i = m.index + t.length;
+    }
+    return out + esc(src.slice(i));
+  }
+
+
+  /* ================================================================= *
+   * 1. 波形引擎 —— 所有波形都由 WAVES 里的 slot 表生成，不手写 SVG
+   *
+   *    slot.k : 'idle' | 'start' | 'restart' | 'stop' | 'bit' | 'ack' | 'fold' | 'raw'
+   *    slot.v : 位值 0/1        slot.d : 该位由谁驱动 'm'主机 's'从机 'x'释放
+   *    marks  : {a,b,lab,cls}   a/b  = slot 下标闭区间
+   *    over   : {a,b,line,lab,cls}   line = 'sdaHi' | 'sdaLo' | 'sclHi' | 'sclLo'
+   * ================================================================= */
+
+  function seg(u, s, d, sc, sd) { return { u: u, s: s, d: d, sc: sc || 'm', sd: sd || 'm' }; }
+
+  function bits(v, d) {
+    var a = [], i;
+    for (i = 7; i >= 0; i--) a.push({ k: 'bit', v: (v >> i) & 1, d: d });
+    return a;
+  }
+  function lowBits(n, v, d) {            /* 只取一个字节最低的 n 位（MSB first） */
+    var a = [], i;
+    for (i = n - 1; i >= 0; i--) a.push({ k: 'bit', v: (v >> i) & 1, d: d });
+    return a;
+  }
+
+  function expand(slots) {
+    var out = [], cells = [], starts = [], ends = [], cur = 0;
+
+    function E(u, s, d, sc, sd) { out.push(seg(u, s, d, sc, sd)); cur += u; }
+    function SL(list) { for (var i = 0; i < list.length; i++) E(list[i][0], list[i][1], list[i][2], list[i][3], list[i][4]); }
+
+    slots.forEach(function (sl) {
+      var a = cur;
+      switch (sl.k) {
+        case 'idle':   E(sl.w || 2, 1, 1, 'm', 'x'); break;
+        case 'start':  E(1, 1, 0, 'm', 'm'); E(1, 0, 0, 'm', 'm'); break;
+        case 'stop':   E(1, 0, 0, 'm', 'm'); E(1, 1, 0, 'm', 'm'); E(1, 1, 1, 'm', 'x'); break;
+        case 'restart':
+          E(1, 0, 0, 'm', 'm'); E(1, 0, 1, 'm', 'x'); E(1, 1, 1, 'm', 'x');
+          E(1, 1, 0, 'm', 'm'); E(1, 0, 0, 'm', 'm');
+          break;
+        case 'bit':
+        case 'ack':
+          E(1, 0, sl.v, 'm', sl.d); var p0 = cur - 1, p1 = cur;
+          E(1, 1, sl.v, 'm', sl.d); var g0 = cur - 1, g1 = cur;
+          cells.push({ put: [p0, p1], get: [g0, g1], v: sl.v, drv: sl.d, kind: sl.k });
+          break;
+        case 'fold':   E(sl.w || 4, 1, 1, 'm', 'x'); break;
+        case 'raw':    SL(sl.segs); break;
+        default:       E(1, 1, 1, 'm', 'x');
+      }
+      starts.push(a); ends.push(cur);
+    });
+    return { segs: out, cells: cells, starts: starts, ends: ends, total: cur };
+  }
+
+  var COL = {
+    scl: '#0f766e', m: '#0f766e', s: '#b45309', x: '#9aada6',
+    ink: '#16211e', muted: '#64716b',
+    grid: 'rgba(100,113,107,.30)', sep: 'rgba(180,56,44,.45)',
+    put: 'rgba(180,83,9,.10)', get: 'rgba(15,118,110,.13)'
+  };
+
+  /* 分段标注的配色：m 主机 / s 从机 / p 控制 / x 空闲 / r 错误 */
+  var MK = {
+    m: { fill: '#d8efe9', edge: 'rgba(15,118,110,.38)', text: '#0b5d57' },
+    s: { fill: '#ffead8', edge: 'rgba(180,83,9,.38)', text: '#8f3b06' },
+    p: { fill: '#ece5ff', edge: 'rgba(109,40,217,.32)', text: '#4c1d95' },
+    x: { fill: '#f1ebdf', edge: 'rgba(199,189,169,.95)', text: '#64716b' },
+    r: { fill: '#fde4e1', edge: 'rgba(180,35,24,.34)', text: '#8e1c14' }
+  };
+  function mkStyle(cls) { return MK[cls] || MK.m; }
+
+  /* 粗略估文本宽度：全角按 1em，半角按 0.6em */
+  function textW(s, fs) {
+    var w = 0, i, c;
+    for (i = 0; i < s.length; i++) {
+      c = s.charCodeAt(i);
+      w += c > 255 ? fs : fs * (c === 32 ? 0.34 : 0.6);
+    }
+    return w;
+  }
+  function fitSize(s, fs, avail) {
+    var w = textW(s, fs);
+    if (!w || w <= avail) return fs;
+    return Math.max(8, fs * avail / w);
+  }
+  function attrs(o) {
+    var k, out = '';
+    for (k in o) if (o.hasOwnProperty(k)) out += ' ' + k + '="' + o[k] + '"';
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * I2C 波形：一根 SCL 方波 + 一根 SDA 数据线
+   *   每个数据位 = 1 个完整 SCL 周期（低半周放数据 / 高半周采样）
+   *   位值标在 SDA 上方，位分界用浅色虚线，字节分界用红色虚线
+   * ------------------------------------------------------------------ */
+  function drawWave(spec, host, opts) {
+    opts = opts || {};
+    if (spec.uart) { drawUART(spec, host, opts); return; }
+
+    var compact = !!opts.compact;
+    var ex = expand(spec.slots);
+    if (!ex.total) return;
+
+    var W = compact ? 640 : 1000;
+    var padL = compact ? 40 : 58, padR = compact ? 10 : 18;
+    var U = (W - padL - padR) / ex.total;
+
+    var sclHi = compact ? 26 : 44, sclLo = compact ? 52 : 82;
+    var sdaHi = compact ? 84 : 124, sdaLo = compact ? 108 : 156;
+    var markTop = compact ? 120 : 174;
+    var pillH = compact ? 16 : 26;
+    var H = markTop + pillH + (compact ? 8 : 14);
+
+    function X(u) { return padL + u * U; }
+
+    var buf = {};
+    function put(key, d) { buf[key] = (buf[key] || '') + d; }
+
+    var x = padL, pS = null, pD = null, i, g, w;
+    for (i = 0; i < ex.segs.length; i++) {
+      g = ex.segs[i]; w = g.u * U;
+      var y1 = g.s ? sclHi : sclLo, y2 = g.d ? sdaHi : sdaLo;
+
+      if (pS !== null && pS !== g.s) put('scl', 'M' + x.toFixed(1) + ' ' + (g.s ? sclHi : sclLo) + 'V' + (pS ? sclHi : sclLo));
+      if (pD !== null && pD !== g.d) put('sda' + (g.sd === 'x' ? 'x' : g.sd), 'M' + x.toFixed(1) + ' ' + y2 + 'V' + (pD ? sdaHi : sdaLo));
+
+      put('scl' + (g.sc === 's' ? 'h' : ''), 'M' + x.toFixed(1) + ' ' + y1 + 'H' + (x + w).toFixed(1));
+      put('sda' + (g.sd === 'x' ? 'x' : g.sd), 'M' + x.toFixed(1) + ' ' + y2 + 'H' + (x + w).toFixed(1));
+
+      pS = g.s; pD = g.d; x += w;
+    }
+
+    /* —— 先算分段标注的宽度：1 位宽的 ACK 放不下 "NACK"，改用第二行标注 —— */
+    var mkList = (spec.marks || []).filter(function (mk) { return mk.a != null && mk.a < ex.starts.length; });
+    var narrowExtra = 0;
+    var mkBaseFs = compact ? 9.5 : 11;
+    mkList.forEach(function (mk) {
+      var x0 = X(ex.starts[mk.a]), x1 = X(ex.ends[mk.b == null ? mk.a : mk.b]);
+      if (x1 <= x0) x1 = x0 + U;
+      mk._x0 = x0; mk._x1 = x1;
+      mk._narrow = (x1 - x0 - 6) < textW(mk.lab, mkBaseFs) + 4;
+      if (mk._narrow) narrowExtra = compact ? 12 : 15;
+    });
+    H = markTop + pillH + (compact ? 8 : 14) + narrowExtra;
+
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(spec.alt || spec.title || 'I2C 波形') + '">';
+
+    /* —— 位分界：浅色虚线，从时钟上方拉到 SDA 下方 —— */
+    ex.cells.forEach(function (c) {
+      svg += '<path d="M' + X(c.put[0]).toFixed(1) + ' ' + (sclHi - 10) + 'V' + (sdaLo + 8) +
+             '" stroke="' + COL.grid + '" stroke-width="1" stroke-dasharray="2 4" fill="none"/>';
+    });
+    if (ex.cells.length) {
+      var lastC = ex.cells[ex.cells.length - 1];
+      svg += '<path d="M' + X(lastC.get[1]).toFixed(1) + ' ' + (sclHi - 10) + 'V' + (sdaLo + 8) +
+             '" stroke="' + COL.grid + '" stroke-width="1" stroke-dasharray="2 4" fill="none"/>';
+    }
+
+    /* —— 放数据 / 读数据窗口（只在显式开启时画，用于 04 节的放大图） —— */
+    if (spec.windows) {
+      ex.cells.forEach(function (c) {
+        svg += '<rect x="' + X(c.put[0]).toFixed(1) + '" y="' + (sclHi - 6) + '" width="' +
+               (X(c.put[1]) - X(c.put[0])).toFixed(1) + '" height="' + (sdaLo - sclHi + 16) +
+               '" fill="' + COL.put + '"/>';
+        svg += '<rect x="' + X(c.get[0]).toFixed(1) + '" y="' + (sclHi - 6) + '" width="' +
+               (X(c.get[1]) - X(c.get[0])).toFixed(1) + '" height="' + (sdaLo - sclHi + 16) +
+               '" fill="' + COL.get + '"/>';
+      });
+    }
+
+    /* —— 覆盖线（仲裁 / 拉伸里"本该是这样"的虚线） —— */
+    (spec.over || []).forEach(function (o) {
+      var ymap = { sclHi: sclHi, sclLo: sclLo, sdaHi: sdaHi, sdaLo: sdaLo };
+      var y = ymap[o.line] || sdaHi;
+      var x0 = X(o.a), x1 = X(o.b);
+      svg += '<path d="M' + x0.toFixed(1) + ' ' + y + 'H' + x1.toFixed(1) + '" stroke="' + (o.col || COL.s) +
+             '" stroke-width="2" stroke-dasharray="7 5" fill="none" opacity=".75"/>';
+      if (o.lab) svg += '<text x="' + ((x0 + x1) / 2).toFixed(1) + '" y="' + (y - (o.line === 'sdaLo' ? 26 : 9)) +
+                        '" text-anchor="middle" fill="' + (o.col || COL.s) + '" font-size="10" class="svg-text">' + esc(o.lab) + '</text>';
+    });
+
+    /* —— 播放头（字节播放器用） —— */
+    if (typeof opts.hl === 'number' && opts.hl >= 0 && opts.hl < ex.starts.length) {
+      var hx0 = X(ex.starts[opts.hl]), hx1 = X(ex.ends[opts.hl]);
+      svg += '<rect x="' + hx0.toFixed(1) + '" y="' + (sclHi - 14) + '" width="' + (hx1 - hx0).toFixed(1) +
+             '" height="' + (sdaLo - sclHi + 26) + '" fill="rgba(180,35,24,.06)"/>';
+      svg += '<path d="M' + ((hx0 + hx1) / 2).toFixed(1) + ' 6V' + (sclHi - 16) + '" stroke="#b42318" stroke-width="1.4" stroke-dasharray="4 4" opacity=".8"/>';
+      svg += '<path d="M' + (((hx0 + hx1) / 2) - 5).toFixed(1) + ' 2h10l-5 7z" fill="#b42318"/>';
+    }
+
+    /* —— 信号线本体 —— */
+    var styles = {
+      scl: [COL.scl, 2.4, ''], sclh: [COL.s, 2.4, ' stroke-dasharray="6 4"'],
+      sdam: [COL.m, 2.4, ''], sdas: [COL.s, 2.4, ''], sdax: [COL.x, 2, ' stroke-dasharray="5 5"']
+    };
+    Object.keys(styles).forEach(function (k) {
+      if (!buf[k]) return;
+      var st = styles[k];
+      svg += '<path d="' + buf[k] + '" fill="none" stroke="' + st[0] + '" stroke-width="' + st[1] +
+             '" stroke-linejoin="round"' + st[2] + '/>';
+    });
+
+    /* —— 行标签 —— */
+    var labFs = compact ? 11 : 12;
+    svg += '<text x="6" y="' + (sclHi + 5) + '" fill="' + COL.scl + '" font-size="' + labFs + '" font-weight="700" class="svg-mono">SCL</text>';
+    svg += '<text x="6" y="' + (sdaHi + 5) + '" fill="' + COL.s + '" font-size="' + labFs + '" font-weight="700" class="svg-mono">SDA</text>';
+
+    /* —— 位值 + 采样点 —— */
+    var bitFs = Math.min(compact ? 9 : 11, Math.max(7, U * 0.95));
+    var showBits = !compact && U * 2 >= 14;
+    var showDots = spec.dots !== false && !compact && U * 2 >= 14;
+    ex.cells.forEach(function (c) {
+      var cx = X((c.get[0] + c.get[1]) / 2);
+      if (showDots) {
+        svg += '<circle cx="' + cx.toFixed(1) + '" cy="' + (c.v ? sdaHi : sdaLo) + '" r="2.6" fill="' + COL.ink + '" opacity=".85"/>';
+      }
+      if (showBits) {
+        svg += '<text x="' + cx.toFixed(1) + '" y="' + (sdaHi - 11) + '" text-anchor="middle" font-size="' + bitFs +
+               '" font-weight="700" fill="' + (c.drv === 's' ? COL.s : c.drv === 'x' ? COL.x : COL.m) +
+               '" class="svg-mono">' + c.v + '</text>';
+      }
+    });
+
+    /* —— 分段标注：红色虚线分界 + 括号 + 胶囊标签；窄的分段改用下方小字 —— */
+    mkList.forEach(function (mk) {
+      var x0 = mk._x0, x1 = mk._x1;
+      var st = mkStyle(mk.cls);
+      var cx = (x0 + x1) / 2;
+
+      if (mk.a > 0) {
+        svg += '<path d="M' + x0.toFixed(1) + ' ' + (sclHi - 12) + 'V' + (markTop + 2) +
+               '" stroke="' + COL.sep + '" stroke-width="1.1" stroke-dasharray="3 4" fill="none"/>';
+      }
+      svg += '<path d="M' + (x0 + 1).toFixed(1) + ' ' + (markTop - 8) + 'v4H' + (x1 - 1).toFixed(1) + 'v-4" fill="none" stroke="' + st.edge.replace(/[\d.]+\)$/, '0.9)') + '" stroke-width="1.1"/>';
+
+      if (mk._narrow) {
+        svg += '<path d="M' + cx.toFixed(1) + ' ' + (markTop + 1) + 'V' + (markTop + pillH - 1) +
+               '" stroke="' + st.edge + '" stroke-width="2.4"/>';
+        svg += '<text x="' + cx.toFixed(1) + '" y="' + (markTop + pillH + (compact ? 10 : 12)) + '" text-anchor="middle" fill="' +
+               st.text + '" font-size="' + (compact ? 9 : 10.5) + '" font-weight="700" class="svg-mono">' + esc(mk.lab) + '</text>';
+        return;
+      }
+
+      var pad = 3, pw = Math.max(2, (x1 - x0) - pad * 2);
+      svg += '<rect x="' + (x0 + pad).toFixed(1) + '" y="' + (markTop + 1) + '" width="' + pw.toFixed(1) +
+             '" height="' + pillH + '" rx="' + (compact ? 4 : 6) + '" fill="' + st.fill + '" stroke="' + st.edge + '" stroke-width="1"/>';
+
+      var avail = Math.max(4, pw - 5);
+      var withSub = mk.sub && !compact && pw >= 34;
+      var mainFs = fitSize(mk.lab, mkBaseFs, avail);
+      var mainY = markTop + (withSub ? 13 : (compact ? 11 : pillH / 2 + 4));
+      svg += '<text x="' + cx.toFixed(1) + '" y="' + mainY + '" text-anchor="middle" fill="' + st.text +
+             '" font-size="' + mainFs.toFixed(1) + '" font-weight="700" class="svg-mono">' + esc(mk.lab) + '</text>';
+      if (withSub) {
+        var subFs = fitSize(mk.sub, 8.6, avail);
+        svg += '<text x="' + cx.toFixed(1) + '" y="' + (markTop + 23) + '" text-anchor="middle" fill="' + st.text +
+               '" font-size="' + subFs.toFixed(1) + '" opacity=".85" class="svg-text">' + esc(mk.sub) + '</text>';
+      }
+    });
+
+    svg += '</svg>';
+
+    var head = '';
+    if (!compact && spec.title) {
+      head = '<div class="wave-head"><b>' + esc(spec.title) + '</b><span class="spacer"></span>' +
+             '<span class="play-note">每格 = 1 个 SCL 周期 · 位值标在 SDA 上方</span></div>';
+    }
+    var legend = (compact || spec.nolegend) ? '' :
+      '<div class="wlegend"><span><i class="m"></i>主机驱动</span><span><i class="s"></i>从机驱动</span>' +
+      '<span><i class="x"></i>释放 / 高阻</span><span><i class="sep"></i>字节分界</span>' +
+      (spec.windows ? '<span><i class="write"></i>放数据窗口</span><span><i class="read"></i>读数据窗口</span>' : '') +
+      '</div>';
+    var cap = spec.cap ? '<figcaption>' + spec.cap + '</figcaption>' : '';
+    host.innerHTML = head + legend + svg + cap;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * UART 波形：只有一根 TX 数据线，没有时钟、没有应答
+   * ------------------------------------------------------------------ */
+  function drawUART(spec, host, opts) {
+    opts = opts || {};
+    var compact = opts.compact !== false;
+    var W = compact ? 640 : 1000, padL = compact ? 34 : 46, padR = 12;
+    var cells = [{ lab: '空闲', v: 1, k: 'idle', w: .8 }, { lab: '起始', v: 0, k: 'start', w: 1 }];
+    var b, i;
+    for (i = 0; i < 8; i++) {
+      b = (spec.bits >> i) & 1;                 /* UART 是 LSB 先发 */
+      cells.push({ lab: 'D' + i, v: b, k: 'bit', w: 1 });
+    }
+    cells.push({ lab: '停止', v: 1, k: 'stop', w: 1 });
+    cells.push({ lab: '空闲', v: 1, k: 'idle', w: .8 });
+
+    var total = 0;
+    cells.forEach(function (c) { total += c.w; });
+    var U = (W - padL - padR) / total;
+    var hi = compact ? 26 : 34, lo = compact ? 58 : 74;
+    var H = compact ? 96 : 116;
+
+    var fill = { idle: '#f1ebdf', start: '#fde4e1', bit: '#ffead8', stop: '#d8efe9' };
+    var text = { idle: '#64716b', start: '#8e1c14', bit: '#8f3b06', stop: '#0b5d57' };
+
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(spec.alt || 'UART 波形') + '">';
+    svg += '<text x="4" y="' + (hi + 5) + '" fill="#b45309" font-size="11" font-weight="700" class="svg-mono">TX</text>';
+
+    var x = padL;
+    cells.forEach(function (c) {
+      var w = c.w * U, y = c.v ? hi : lo;
+      svg += '<path d="M' + x.toFixed(1) + ' ' + y + 'H' + (x + w).toFixed(1) + '" stroke="#b45309" stroke-width="2.4" fill="none"/>';
+      svg += '<path d="M' + x.toFixed(1) + ' ' + (hi - 8) + 'V' + (lo + 10) + '" stroke="' + COL.grid +
+             '" stroke-width="1" stroke-dasharray="2 4" fill="none"/>';
+      svg += '<rect x="' + (x + 2).toFixed(1) + '" y="' + (lo + 14) + '" width="' + (w - 4).toFixed(1) + '" height="' + (compact ? 16 : 20) +
+             '" rx="4" fill="' + fill[c.k] + '"/>';
+      var fs = fitSize(c.lab, compact ? 9.5 : 11, w - 10);
+      svg += '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (compact ? 24 : 18) + '" text-anchor="middle" fill="#64716b" font-size="' +
+             (compact ? 9.5 : 11) + '" class="svg-text">' + esc(c.lab) + '</text>';
+      svg += '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (lo + 14 + (compact ? 12 : 15)) + '" text-anchor="middle" fill="' +
+             text[c.k] + '" font-size="' + fs.toFixed(1) + '" font-weight="700" class="svg-mono">' + c.v + '</text>';
+      x += w;
+    });
+    svg += '<path d="M' + x.toFixed(1) + ' ' + (hi - 8) + 'V' + (lo + 10) + '" stroke="' + COL.grid +
+           '" stroke-width="1" stroke-dasharray="2 4" fill="none"/>';
+    svg += '</svg>';
+
+    var cap = spec.cap ? '<figcaption>' + spec.cap + '</figcaption>' : '';
+    host.innerHTML = (compact ? '' : '<div class="wave-head"><b>' + esc(spec.title || '') + '</b></div>') + svg + cap;
+  }
+
+  /* ---------------------------------------------------------------- *
+   * 2. WAVES 数据表（想加一张图 = 在这里加一条）
+   * ---------------------------------------------------------------- */
+  var S0 = { k: 'idle', w: 2 };
+  var IDLE1 = { k: 'idle', w: 1 };
+  var IDLE3 = { k: 'idle', w: 3 };
+  var FOLD = { k: 'fold', w: 5 };
+
+  var WAVES = {};
+
+  /* 首页装饰：起始 + 一个字节 + 应答 + 终止 */
+  WAVES['hero'] = {
+    alt: 'I2C：START、一个字节、从机应答、STOP',
+    nolegend: true,
+    slots: [S0, { k: 'start' }].concat(bits(0xA5, 'm'), [{ k: 'ack', v: 0, d: 's' }, { k: 'stop' }, S0]),
+    marks: [
+      { a: 1, b: 1, lab: 'START', cls: 'p' },
+      { a: 2, b: 9, lab: '0xA5', sub: '1010 0101' },
+      { a: 10, b: 10, lab: 'ACK', sub: '从机拉低', cls: 's' },
+      { a: 11, b: 11, lab: 'STOP', cls: 'p' }
+    ]
+  };
+
+  /* 00 节 · 全景：写一个寄存器 */
+  WAVES['overview-frame'] = {
+    title: '写一个寄存器：S · 地址+写 · 应答 · 寄存器地址 · 应答 · 数据 · 应答 · P',
+    alt: 'I2C 写一个寄存器的完整帧',
+    slots: [IDLE1, { k: 'start' }].concat(bits(0xA0, 'm'), [{ k: 'ack', v: 0, d: 's' }]).concat(bits(0x10, 'm'),
+      [{ k: 'ack', v: 0, d: 's' }]).concat(bits(0x5A, 'm'), [{ k: 'ack', v: 0, d: 's' }, { k: 'stop' }, IDLE1]),
+    marks: [
+      { a: 1, b: 1, lab: 'S', cls: 'p' },
+      { a: 2, b: 9, lab: '0xA0', sub: '地址 + 写' },
+      { a: 10, b: 10, lab: 'A', sub: '从机应答', cls: 's' },
+      { a: 11, b: 18, lab: '0x10', sub: '寄存器地址' },
+      { a: 19, b: 19, lab: 'A', sub: '从机应答', cls: 's' },
+      { a: 20, b: 27, lab: '0x5A', sub: '数据' },
+      { a: 28, b: 28, lab: 'A', sub: '从机应答', cls: 's' },
+      { a: 29, b: 29, lab: 'P', cls: 'p' }
+    ],
+    cap: '写方向只有一条主线：主机一直在发，从机在每个第 9 位应答。<b>读</b>的时候，中间会多一次 <code>Sr</code> 把方向翻过来（09 节），最后一位由主机发 NACK 收尾。'
+  };
+
+  WAVES['start-stop'] = {
+    title: '起始 / 终止 / 重复起始：只有 SCL 为高时的 SDA 跳变才算数',
+    alt: 'I2C 的 START、STOP 与重复 START 波形',
+    slots: [S0, { k: 'start' }].concat(bits(0xD0, 'm'), [{ k: 'ack', v: 0, d: 's' }, { k: 'stop' }, IDLE3,
+      { k: 'restart' }]).concat(bits(0xD1, 'm'), [{ k: 'ack', v: 0, d: 's' }, IDLE1, { k: 'stop' }, S0]),
+    marks: [
+      { a: 1, b: 1, lab: 'S', cls: 'p' },
+      { a: 2, b: 9, lab: '0xD0', sub: '地址 + 写' },
+      { a: 10, b: 10, lab: 'A', cls: 's' },
+      { a: 11, b: 11, lab: 'P', cls: 'p' },
+      { a: 13, b: 13, lab: 'Sr', cls: 'p' },
+      { a: 14, b: 21, lab: '0xD1', sub: '地址 + 读' },
+      { a: 22, b: 22, lab: 'A', cls: 's' },
+      { a: 24, b: 24, lab: 'P', cls: 'p' }
+    ],
+    cap: '注意 <b>S 与 Sr 的形状一模一样</b>：都是 SCL 为高时 SDA 的下降沿。区别只在于 Sr 前面没有 P —— 所以从机知道"总线别放，我还要接着用"。' +
+         'P 则相反，是 SCL 高时 SDA 的上升沿。'
+  };
+
+  WAVES['bit-window'] = {
+    title: '一个位 = 低半周放数据 + 高半周采样',
+    alt: 'I2C 数据位的建立与采样窗口',
+    windows: true,
+    slots: [S0, { k: 'bit', v: 1, d: 'm' }, { k: 'bit', v: 0, d: 'm' }, { k: 'bit', v: 1, d: 'm' }, { k: 'bit', v: 1, d: 'm' }, S0],
+    marks: [
+      { a: 1, b: 1, lab: 'bit7 = 1', sub: '低：换数据　高：采样' },
+      { a: 2, b: 2, lab: 'bit6 = 0', sub: '低：换数据　高：采样' },
+      { a: 3, b: 3, lab: 'bit5 = 1', sub: '低：换数据　高：采样' },
+      { a: 4, b: 4, lab: 'bit4 = 1', sub: '低：换数据　高：采样' }
+    ],
+    cap: '橙色底 = <b>放数据窗口</b>（SCL 为低，发送方换数据，对应 <code>tSU:DAT</code>）；' +
+         '青色底 = <b>采样窗口</b>（SCL 为高，接收方读，对应 <code>tHD:DAT</code>）。' +
+         '黑点是采样时刻：高半周期的<b>中点</b>——离两端的跳变都最远，容错最大。'
+  };
+
+  WAVES['write-byte'] = {
+    title: '主机发送一个字节（0xA3）',
+    alt: '主机发送字节的 I2C 波形',
+    slots: [S0, { k: 'start' }].concat(bits(0xA3, 'm'), [{ k: 'ack', v: 0, d: 's' }, IDLE1]),
+    marks: [
+      { a: 1, b: 1, lab: 'S', cls: 'p' },
+      { a: 2, b: 9, lab: '0xA3', sub: '8 位数据 · MSB 先发' },
+      { a: 10, b: 10, lab: 'ACK', sub: '从机拉低', cls: 's' }
+    ],
+    cap: '8 个数据位<b>全是青色（主机驱动）</b>，第 9 位<b>换成橙色（从机驱动）</b>——主机在第 9 个时钟期间是<b>读者</b>。'
+  };
+
+  WAVES['read-byte'] = {
+    title: '主机接收一个字节（0xA3）',
+    alt: '主机接收字节的 I2C 波形',
+    slots: [S0, { k: 'start' }].concat(bits(0xA3, 's'), [{ k: 'ack', v: 0, d: 'm' }, IDLE1]),
+    marks: [
+      { a: 1, b: 1, lab: 'S', cls: 'p' },
+      { a: 2, b: 9, lab: '0xA3', sub: '从机驱动', cls: 's' },
+      { a: 10, b: 10, lab: 'ACK', sub: '主机拉低', cls: 'm' }
+    ],
+    cap: '数据 8 位<b>全是橙色（从机驱动）</b>，主机这段时间只在"读"。' +
+         '第 9 位应答改由<b>主机</b>拉低——因为此时的接收方是主机。' +
+         '<b>把这张图和上一张并排看，就是 Q2 的答案。</b>'
+  };
+
+  WAVES['write-byte-41'] = {
+    title: 'I2C 发 0x41：MSB 先发',
+    alt: 'I2C 发送 0x41 的位序',
+    slots: [{ k: 'start' }].concat(bits(0x41, 'm'), [{ k: 'ack', v: 0, d: 's' }]),
+    marks: [
+      { a: 0, b: 0, lab: 'S', cls: 'p' },
+      { a: 1, b: 8, lab: '0x41', sub: '0100 0001' },
+      { a: 9, b: 9, lab: 'A', cls: 's' }
+    ],
+    cap: '0x41 = <code>0100 0001</code>。I2C 先发 <b>bit7</b>，所以线上依次看到 <code>0,1,0,0,0,0,0,1</code>。' +
+         'UART 恰好相反：先看到 <code>1,0,0,0,0,0,1,0</code>。'
+  };
+
+  WAVES['ack-from-slave'] = {
+    title: '主机发送 → 从机应答（第 9 位由从机驱动）',
+    alt: '写操作中从机发出 ACK 的波形',
+    slots: [S0].concat(lowBits(4, 0xA3, 'm'), [{ k: 'ack', v: 0, d: 's' }, S0]),
+    marks: [
+      { a: 1, b: 4, lab: '主机驱动数据', sub: '4 位示例' },
+      { a: 5, b: 5, lab: 'ACK', sub: '从机拉低', cls: 's' }
+    ],
+    cap: '第 9 个时钟：主机<b>已经松手</b>（释放 SDA），从机把它拉低。'
+  };
+
+  WAVES['ack-from-master'] = {
+    title: '主机接收 → 主机应答（第 9 位由主机驱动）',
+    alt: '读操作中主机发出 ACK 的波形',
+    slots: [S0].concat(lowBits(4, 0xA3, 's'), [{ k: 'ack', v: 0, d: 'm' }, S0]),
+    marks: [
+      { a: 1, b: 4, lab: '从机驱动数据', sub: '4 位示例', cls: 's' },
+      { a: 5, b: 5, lab: 'ACK', sub: '主机拉低', cls: 'm' }
+    ],
+    cap: '形状、时刻、时钟数<b>完全一样</b>，只是第 9 位换了个人拉低。' +
+         '<b>这就是"发送应答 / 接收应答"最容易骗人的地方：波形没有变，变的只是驱动方。</b>'
+  };
+
+  WAVES['frame-write'] = {
+    title: '写一个寄存器：S · 0xA0 · A · 0x10 · A · 0x5A · A · P',
+    alt: 'I2C 写寄存器完整帧波形',
+    slots: [IDLE1, { k: 'start' }].concat(bits(0xA0, 'm'), [{ k: 'ack', v: 0, d: 's' }]).concat(bits(0x10, 'm'),
+      [{ k: 'ack', v: 0, d: 's' }]).concat(bits(0x5A, 'm'), [{ k: 'ack', v: 0, d: 's' }, { k: 'stop' }, IDLE1]),
+    marks: [
+      { a: 1, b: 1, lab: 'S', cls: 'p' },
+      { a: 2, b: 9, lab: '0xA0', sub: '地址 + 写' },
+      { a: 10, b: 10, lab: 'A', sub: '从机', cls: 's' },
+      { a: 11, b: 18, lab: '0x10', sub: '寄存器地址' },
+      { a: 19, b: 19, lab: 'A', sub: '从机', cls: 's' },
+      { a: 20, b: 27, lab: '0x5A', sub: '数据' },
+      { a: 28, b: 28, lab: 'A', sub: '从机', cls: 's' },
+      { a: 29, b: 29, lab: 'P', cls: 'p' }
+    ],
+    cap: '写寄存器只有一种方向（主机 → 从机），所以一帧里只有一个 START，没有重复起始，三个 ACK 全部来自从机。'
+  };
+
+  WAVES['frame-read'] = {
+    title: '读一个寄存器：S · 0xA0 · A · 0x10 · A · Sr · 0xA1 · A · 0x5A · NACK · P',
+    alt: 'I2C 读寄存器完整帧波形（含重复起始）',
+    slots: [IDLE1, { k: 'start' }].concat(bits(0xA0, 'm'), [{ k: 'ack', v: 0, d: 's' }]).concat(bits(0x10, 'm'),
+      [{ k: 'ack', v: 0, d: 's' }, { k: 'restart' }]).concat(bits(0xA1, 'm'), [{ k: 'ack', v: 0, d: 's' }]).concat(
+      bits(0x5A, 's'), [{ k: 'ack', v: 1, d: 'm' }, { k: 'stop' }, IDLE1]),
+    marks: [
+      { a: 1, b: 1, lab: 'S', cls: 'p' },
+      { a: 2, b: 9, lab: '0xA0', sub: '地址 + 写' },
+      { a: 10, b: 10, lab: 'A', sub: '从机', cls: 's' },
+      { a: 11, b: 18, lab: '0x10', sub: '寄存器地址' },
+      { a: 19, b: 19, lab: 'A', sub: '从机', cls: 's' },
+      { a: 20, b: 20, lab: 'Sr', sub: '方向翻转', cls: 'p' },
+      { a: 21, b: 28, lab: '0xA1', sub: '地址 + 读' },
+      { a: 29, b: 29, lab: 'A', sub: '从机', cls: 's' },
+      { a: 30, b: 37, lab: '0x5A', sub: '从机发数据', cls: 's' },
+      { a: 38, b: 38, lab: 'NACK', sub: '主机喊停', cls: 'r' },
+      { a: 39, b: 39, lab: 'P', cls: 'p' }
+    ],
+    cap: '这一帧同时用到了：<b>起始 / 重复起始 / 终止</b>（03 节）、<b>两个方向的字节</b>（05 节）、<b>从机 ACK 与主机 NACK</b>（06 节）、<b>7 位地址的两个形态</b>（07 节）。'
+  };
+
+  WAVES['frame-nack'] = {
+    title: '地址没人认领：第 9 个时钟线上还是高 = NACK',
+    alt: '地址字节收到 NACK 的波形',
+    slots: [IDLE1, { k: 'start' }].concat(bits(0xA0, 'm'), [{ k: 'ack', v: 1, d: 'x' }, { k: 'stop' }, IDLE1]),
+    marks: [
+      { a: 1, b: 1, lab: 'S', cls: 'p' },
+      { a: 2, b: 9, lab: '0xA0', sub: '没人应答' },
+      { a: 10, b: 10, lab: 'NACK', sub: '无人拉低', cls: 'r' },
+      { a: 11, b: 11, lab: 'P', cls: 'p' }
+    ],
+    over: [{ a: 10, b: 10, line: 'sdaHi', lab: '由上拉电阻保持高', cls: '#9aada6' }],
+    cap: '注意第 9 位的 SDA 是<b>灰色虚线（高阻）</b>：NACK 不是谁"发出"的 1，而是<b>没有任何设备去拉低</b>，上拉电阻把它留在了高。' +
+         '这是线与最直观的一次体现，也是排错时最重要的一个信号。'
+  };
+
+  WAVES['frame-burst'] = {
+    title: '连续读 2 个字节：前一个 ACK、最后一个 NACK',
+    alt: 'I2C 连续读多个字节的波形结构',
+    slots: [IDLE1, { k: 'start' }].concat(bits(0xA0, 'm'), [{ k: 'ack', v: 0, d: 's' }]).concat(bits(0x10, 'm'),
+      [{ k: 'ack', v: 0, d: 's' }, { k: 'restart' }]).concat(bits(0xA1, 'm'), [{ k: 'ack', v: 0, d: 's' }]).concat(
+      bits(0x5A, 's'), [{ k: 'ack', v: 0, d: 'm' }]).concat(bits(0x3C, 's'), [{ k: 'ack', v: 1, d: 'm' },
+      { k: 'stop' }, IDLE1]),
+    marks: [
+      { a: 1, b: 1, lab: 'S', cls: 'p' },
+      { a: 2, b: 9, lab: '0xA0', sub: '地址 + 写' },
+      { a: 10, b: 10, lab: 'A', sub: '从机', cls: 's' },
+      { a: 11, b: 18, lab: '0x10', sub: '起始寄存器' },
+      { a: 19, b: 19, lab: 'A', sub: '从机', cls: 's' },
+      { a: 20, b: 20, lab: 'Sr', cls: 'p' },
+      { a: 21, b: 28, lab: '0xA1', sub: '地址 + 读' },
+      { a: 29, b: 29, lab: 'A', sub: '从机', cls: 's' },
+      { a: 30, b: 37, lab: '0x5A', sub: '第 1 字节', cls: 's' },
+      { a: 38, b: 38, lab: 'ACK', sub: '主机：继续', cls: 'm' },
+      { a: 39, b: 46, lab: '0x3C', sub: '第 2 字节', cls: 's' },
+      { a: 47, b: 47, lab: 'NACK', sub: '主机：够了', cls: 'r' },
+      { a: 48, b: 48, lab: 'P', cls: 'p' }
+    ],
+    cap: '从机每送完一个字节，第 9 位的主机应答决定"还有没有下一个"：<b>ACK 继续，NACK 收尾</b>。' +
+         '整段没有 STOP，地址也只发过一次 —— 这就是 burst 读比"逐个寄存器读"快的原因。'
+  };
+
+  WAVES['uart-frame'] = {
+    uart: true,
+    alt: 'UART 8N1 一帧：起始位 + 8 位数据（LSB 先发）+ 停止位',
+    bits: 0x41
+  };
+
+  WAVES['stretch'] = {
+    title: '时钟拉伸：主机释放了 SCL，线却还是低',
+    alt: '从机通过时钟拉伸让主机等待',
+    slots: [S0].concat(lowBits(1, 0, 'm'), [{
+      k: 'raw', segs: [
+        [1, 0, 0, 'm', 'm'],      /* SCL 低，主机放数据 0 */
+        [1, 0, 1, 'm', 'm'],      /* 下一位 = 1，主机先释放 SDA */
+        [1, 0, 1, 's', 'm'],      /* 主机释放 SCL —— 但线仍为低 */
+        [1, 0, 1, 's', 'm'],      /* 从机按着不放 */
+        [1, 0, 1, 's', 'm'],      /* 继续按着（拉伸中） */
+        [1, 1, 1, 'm', 'm'],      /* 从机松手，SCL 才真的 rise */
+        [1, 1, 1, 'm', 'm'],      /* 主机在这个高电平窗口采样 */
+        [1, 0, 1, 'm', 'm']
+      ]
+    }], [S0]),
+    marks: [
+      { a: 1, b: 1, lab: '正常位' },
+      { a: 2, b: 2, lab: '被按住 3 个单位', sub: '从机决定时长', cls: 's' }
+    ],
+    over: [{ a: 2, b: 2, line: 'sclHi', lab: '主机侧已输出高（释放）', cls: '#9aada6' }],
+    cap: '灰色虚线是主机引脚<strong>想要的样子</strong>（释放 = 高），橙色实线是<strong>总线上真实的样子</strong>（仍是低）。' +
+         '两者分离的唯一可能：有设备在<strong>强下拉 SCL</strong>。这就是为什么 SCL 也必须开漏。'
+  };
+
+  WAVES['arbitration'] = {
+    title: '多主机仲裁：发 1 却读回 0 的那个，退出',
+    alt: '两个主机同时驱动 SDA 的仲裁过程',
+    slots: [IDLE1, { k: 'start' }].concat(lowBits(3, 6, 'm'), [{
+      k: 'raw', segs: [
+        [1, 0, 0, 'm', 'm'],
+        [1, 1, 0, 'm', 'm'],      /* 前一位两者一致 = 0 */
+        [1, 0, 0, 'm', 'm'],      /* 下一位：A 想发 1（释放），B 想发 0（拉低） */
+        [1, 1, 0, 'm', 'm'],      /* 线与结果 = 0；A 读回 0 ≠ 1 → A 输 */
+        [1, 0, 0, 'm', 'm'],
+        [1, 1, 0, 'm', 's']       /* B 继续，A 已转成从机 */
+      ]
+    }], [IDLE1]),
+    marks: [
+      { a: 1, b: 1, lab: 'S', cls: 'p' },
+      { a: 2, b: 4, lab: '两位一致，谁也发现不了' },
+      { a: 5, b: 5, lab: '这一位分歧：A 想 1 / B 想 0 → 总线 0 → A 退出', cls: 'r' }
+    ],
+    over: [{ a: 5, b: 5, line: 'sdaHi', lab: '主机 A 想发的 1', cls: '#9aada6' }],
+    cap: '仲裁靠的是"发送方同时回读自己发出去的位"。<b>线与保证发 0 的一方必然赢</b>，而且赢的那位数据一个都没丢——' +
+         '这就是规范里说的 <em>0 wins</em>。输掉的主机必须立刻停手转做从机，等这次传输结束后重试。'
+  };
+
+  WAVES['stuck-low'] = {
+    title: '总线卡死：从机按着 SCL 不放，主机永远等不到高',
+    alt: 'SCL 被从机长期拉低的故障波形',
+    slots: [
+      { k: 'idle', w: 2 },
+      { k: 'raw', segs: [[1, 0, 0, 'm', 'm']] },   /* 1 主机拉低 SCL，放上数据 0 */
+      { k: 'raw', segs: [[2, 0, 0, 's', 'm']] },   /* 2 主机释放 SCL，线仍为低 */
+      { k: 'raw', segs: [[2, 0, 0, 's', 'm']] },   /* 3 还在按着 */
+      { k: 'raw', segs: [[2, 0, 0, 's', 'm']] },   /* 4 等待超时 */
+      { k: 'raw', segs: [[1, 1, 0, 'm', 'm']] },   /* 5 从机松手，SCL 才真的起来 */
+      { k: 'raw', segs: [[1, 0, 1, 'm', 'x']] },   /* 6 恢复正常节奏 */
+      { k: 'idle', w: 2 }
+    ],
+    marks: [
+      { a: 0, b: 0, lab: '空闲', cls: 'x' },
+      { a: 1, b: 1, lab: '正常低' },
+      { a: 2, b: 4, lab: '主机已释放 SCL，总线一直是低 → 等待超时', cls: 'r' },
+      { a: 5, b: 5, lab: '从机松手', cls: 's' },
+      { a: 7, b: 7, lab: '恢复', cls: 'x' }
+    ],
+    over: [{ a: 2, b: 4, line: 'sclHi', lab: '主机侧输出：高（已释放）', cls: '#9aada6' }],
+    cap: '典型成因：<strong>通信进行到一半时主机被复位</strong>（重新烧录、看门狗、掉电重启）。' +
+         '从机的状态机停在"我刚发了一位 0，还欠你一个时钟"，于是死死按住 SCL。' +
+         '新程序一上来看到总线是忙的，永远发不出 START —— 这就是下面那段"9 个时钟 + STOP"存在的理由。'
+  };
+
+  /* 交互组件独占的 player 波形在组件里现算 */
+
+  /* ================================================================= *
+   * 3. 渲染页面上所有静态波形
+   * ================================================================= */
+  els('[data-wave]').forEach(function (host) {
+    var name = host.getAttribute('data-wave');
+    if (name === 'player') return;                       /* 由字节播放器接管 */
+    var spec = WAVES[name];
+    if (!spec) { host.innerHTML = '<p class="small" style="color:#b42318">没有名为 ' + esc(name) + ' 的波形定义</p>'; return; }
+    drawWave(spec, host, { compact: host.classList.contains('wave-compact') });
+  });
+
+  /* ================================================================= *
+   * 4. 线与总线演示器（02 节）
+   * ================================================================= */
+  (function () {
+    var host = $('and-switches'); if (!host) return;
+    var parts = [
+      { who: '主机 STM32', hint: 'SDA 引脚（开漏）', low: false },
+      { who: 'MPU6050', hint: '7 位地址 0x68 · 想发 ACK', low: false },
+      { who: 'AT24C02', hint: '7 位地址 0x50 · 未被寻址', low: false },
+      { who: 'SSD1306', hint: '7 位地址 0x3C · 未被寻址', low: false }
+    ];
+
+    host.innerHTML = parts.map(function (p, i) {
+      return '<div class="sw"><span class="who">' + esc(p.who) + '</span>' +
+             '<span class="hint">' + esc(p.hint) + '</span>' +
+             '<button type="button" class="hz" data-i="' + i + '">释放 (1)</button></div>';
+    }).join('');
+
+    function render(note) {
+      var n = parts.filter(function (p) { return p.low; }).length;
+      var lvl = n === 0 ? 1 : 0;
+      els('button', host).forEach(function (b, i) {
+        b.className = parts[i].low ? 'low' : 'hz';
+        b.textContent = parts[i].low ? '拉低 (0)' : '释放 (1)';
+      });
+      var lv = $('and-level'), ll = $('and-low'), who = $('and-who'), nt = $('and-note');
+      if (lv) { lv.textContent = lvl ? '高 (1)' : '低 (0)'; lv.className = 'v ' + (lvl ? 'ok' : 'warn'); }
+      if (ll) ll.textContent = String(n);
+      if (who) who.textContent = n === 0 ? '上拉电阻' : parts.filter(function (p) { return p.low; }).map(function (p) { return p.who; }).join(' + ');
+      if (nt && note !== undefined) nt.innerHTML = note;
+      else if (nt) {
+        nt.innerHTML = n === 0
+          ? '所有设备都释放，上拉电阻把线拉到高。这就是"1"的来源——它不是谁驱动的，是"没人反对"。'
+          : '有 <b>' + n + '</b> 路在拉低。线与 <b>AND</b> 的结果就是 <b>0</b>，' +
+            '而且不管有几路同时拉低，电流都只会流进那几只开漏管，<b>没有设备会烧</b>——这就是开漏的意义。';
+      }
+    }
+
+    host.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-i]'); if (!b) return;
+      var i = +b.getAttribute('data-i');
+      parts[i].low = !parts[i].low;
+      render();
+    });
+
+    var all = $('and-all-hz'), ackd = $('and-ack-demo');
+    if (all) all.addEventListener('click', function () {
+      parts.forEach(function (p) { p.low = false; });
+      render('<b>全部释放</b>：总线回到默认的高。这一句就是模拟 I2C 里 <code>SDA_HIGH()</code> 的真意——<b>它不是"驱动高"，是"停止驱动"</b>。');
+    });
+    if (ackd) ackd.addEventListener('click', function () {
+      parts[0].low = false; parts[1].low = true; parts[2].low = false; parts[3].low = false;
+      render('这就是第 9 个时钟的样子：主机发完 8 位后<b>释放 SDA</b>，被寻址的 MPU6050 把它拉低表示"我收到了"。' +
+             '另外两从机<code>AT24C02</code> / <code>SSD1306</code> 因为地址不匹配，全程不碰这根线。' +
+             '<b>所以"从机应答"物理上就是这一个下拉，别的什么都没有。</b>');
+    });
+    render();
+  })();
+
+  /* ================================================================= *
+   * 5. 字节传输播放器（05 节，同时渲染 data-wave="player"）
+   * ================================================================= */
+  (function () {
+    var host = $('byte-strip'); if (!host) return;
+    var wave = el('.wave-compact[data-wave="player"]');
+    var mode = 'write', value = 0xA3, step = 0, timer = 0;
+    var STEP_TOTAL = 11;
+
+    function parseByte(s) {
+      s = String(s).trim();
+      var m = /^0x([0-9a-f]+)$/i.exec(s) || /^h([0-9a-f]+)$/i.exec(s);
+      if (m) return parseInt(m[1], 16) & 0xFF;
+      if (/^[01]+$/.test(s)) return parseInt(s, 2) & 0xFF;
+      var n = parseInt(s, 10);
+      return isNaN(n) ? null : ((n % 256) + 256) % 256;
+    }
+
+    function slotTable() {
+      var drv = mode === 'write' ? 'm' : 's';
+      var ackDrv = mode === 'write' ? 's' : 'm';
+      return [S0, { k: 'start' }].concat(bits(value, drv), [{ k: 'ack', v: 0, d: ackDrv }, IDLE1]);
+    }
+
+    function draw() {
+      var slots = slotTable();
+      var drvName = mode === 'write' ? 'm' : 's';
+      host.innerHTML = '<div class="bit ctl' + (step === 1 ? ' cur' : (step > 1 ? ' done' : ' dim')) + '"><span class="lb">S</span>START</div>' +
+        bits(value, drvName).map(function (b, i) {
+          var cls = (mode === 'write' ? 'm' : 's');
+          var state = (step - 2 === i) ? ' cur' : (step - 2 > i ? ' done' : (step < 2 ? ' dim' : ''));
+          return '<div class="bit ' + cls + state + '"><span class="lb">b' + (7 - i) + '</span>' + b.v + '</div>';
+        }).join('') +
+        '<div class="bit ' + (mode === 'write' ? 's' : 'm') + (step === 10 ? ' cur' : (step > 10 ? ' done' : (step < 10 ? ' dim' : ''))) +
+        '"><span class="lb">ACK</span>0</div>';
+
+      var spec = {
+        title: '', slots: slots, nolegend: 1,
+        marks: [{ a: 1, b: 1, lab: 'S', cls: 'p' }, { a: 2, b: 9, lab: hx(value), cls: mode === 'write' ? 'm' : 's' },
+                { a: 10, b: 10, lab: 'ACK', cls: mode === 'write' ? 's' : 'm' }]
+      };
+      if (wave) drawWave(spec, wave, { compact: 1, hl: step });
+
+      var ph = $('byte-phase'), dv = $('byte-drv'), nt = $('byte-note');
+      var drvText = mode === 'write' ? '主机（STM32）' : '从机';
+      var ackText = mode === 'write' ? '从机' : '主机（STM32）';
+      if (ph) ph.textContent = step === 0 ? '待播放' : step === 1 ? 'START：SCL 高时 SDA 下降' :
+        step <= 9 ? '第 ' + (10 - step) + ' 位（bit' + (9 - step) + '）' : step === 10 ? '第 9 个时钟 · 应答' : '本字节结束';
+      if (dv) {
+        dv.textContent = step === 0 ? '—' : step === 1 ? '主机' : step <= 9 ? drvText : step === 10 ? ackText : '—（释放）';
+        dv.style.color = (step === 10 ? (mode === 'write' ? COL.s : COL.m) : (step <= 9 && step >= 2 ? (mode === 'write' ? COL.m : COL.s) : ''));
+      }
+      if (nt) {
+        if (step === 0) nt.innerHTML = '点"播放"或"下一步"。看 SDA 的<b>颜色</b>：青色 = 主机驱动，橙色 = 从机驱动，灰色虚线 = 释放（高阻）。';
+        else if (step === 1) nt.innerHTML = '主机先确保 SDA 在高，然后给一个 SCL 高电平，<b>再在 SCL 还高的时候把 SDA 拉下来</b>——这个下降沿就是 START。任何从机看到这个组合就知道"有人要开始说话了"。';
+        else if (step <= 9) {
+          var bitIdx = 9 - step;
+          nt.innerHTML = mode === 'write'
+            ? 'SCL 为<b>低</b>时主机把 bit' + bitIdx + ' 放上 SDA（这就是"低放数据"），<b>变高之后不许再动</b>，从机在高电平期间读走。' +
+              '注意这一位的值是 <b>' + ((value >> bitIdx) & 1) + '</b>，主机是<b>发送方</b>所以线是青色。'
+            : 'SCL 为<b>低</b>时<b>从机</b>把 bit' + bitIdx + ' 放上 SDA（线变成橙色），主机这一整个字节<b>一个数据位都不驱动</b>，只在高电平期间采样。' +
+              '<b>"主机主导"指的是时钟，不是数据。</b>';
+        } else if (step === 10) {
+          nt.innerHTML = mode === 'write'
+            ? '8 位发完，主机<b>必须松开 SDA</b>并再给一个时钟。如果这个地址上有从机，它会把 SDA 拉低 = <b>ACK</b>（橙色那一段就是它拉的）。'
+            : '从机送完 8 位，第 9 个时钟的应答<b>轮到主机自己拉低</b>（因为接收方是主机）。这一位如果忘了切回输出模式，从机会永远等不到应答。';
+        } else {
+          nt.innerHTML = '一个字节 = <b>8 位数据 + 1 位应答</b>，共 9 个时钟。整条总线此刻仍然被占用，接着发下一个字节不需要重新 START。要释放总线就发 STOP。';
+        }
+      }
+    }
+
+    function advance() { if (step < STEP_TOTAL) { step++; draw(); return 1; } return 0; }
+
+    els('button', $('byte-mode')).forEach(function (b) {
+      b.addEventListener('click', function () {
+        mode = b.getAttribute('data-mode');
+        els('button', $('byte-mode')).forEach(function (o) { o.classList.toggle('active', o === b); });
+        step = 0; draw();
+      });
+    });
+    var inp = $('byte-input');
+    if (inp) inp.addEventListener('input', function () {
+      var v = parseByte(inp.value);
+      if (v !== null) { value = v; step = 0; draw(); inp.style.borderColor = ''; }
+      else inp.style.borderColor = 'var(--red)';
+    });
+    var pb = $('byte-play'), sb = $('byte-step'), rb = $('byte-reset');
+    if (pb) pb.addEventListener('click', function () {
+      clearInterval(timer);
+      if (step >= STEP_TOTAL) step = 0;
+      timer = setInterval(function () { if (!advance()) { clearInterval(timer); timer = 0; } }, REDUCED ? 90 : 620);
+      advance();
+    });
+    if (sb) sb.addEventListener('click', function () { clearInterval(timer); timer = 0; if (!advance()) { step = 0; draw(); } });
+    if (rb) rb.addEventListener('click', function () { clearInterval(timer); timer = 0; step = 0; draw(); });
+    draw();
+  })();
+
+  /* ================================================================= *
+   * 6. 从机地址计算器（07 节）
+   * ================================================================= */
+  (function () {
+    var bitsHost = $('addr-bits'); if (!bitsHost) return;
+    var PRESET = {
+      mpu68: { v: 0x68, ad0: 1, name: 'MPU6050（AD0 接低）', note: '1101 000 + AD0：AD0 接低 → A0=0 → 0x68。这是绝大多数模块的默认接法。' },
+      mpu69: { v: 0x69, ad0: 1, name: 'MPU6050（AD0 接高）', note: '同一颗芯片，AD0 接高 → A0=1 → 0x69。两颗并存在这条总线上就靠这一位。' },
+      at24:  { v: 0x50, ad0: 0, name: 'AT24C02 EEPROM', note: 'AT24 系列只有 A2/A1/A0 三个引脚可调（0x50–0x57），其余 4 位是厂商写死的。' },
+      ssd:   { v: 0x3C, ad0: 0, name: 'SSD1306 OLED', note: 'SSD1306 常见 0x3C，也有模块做成 0x3D（RES 脚决定）。' },
+      pcf:   { v: 0x48, ad0: 0, name: 'PCF8591 ADC', note: 'A2/A1/A0 全接低 → 0x48；三个引脚组合出 0x48–0x4F 共 8 个地址。' },
+      custom:{ v: 0x68, ad0: 1, name: '自定义', note: '' }
+    };
+    var cur = 'mpu68', value = 0x68, ad0 = 0;
+
+    function setAd0(v) {
+      value = (value & 0x7E) | (v ? 1 : 0);
+    }
+
+    function render() {
+      var p = PRESET[cur];
+      var hex7 = (value & 0x7F);
+      var w8 = (hex7 << 1) & 0xFF, r8 = w8 | 1;
+      var i, cells = '';
+      for (i = 6; i >= 0; i--) {
+        var b = (hex7 >> i) & 1;
+        var isA0 = (i === 0);
+        cells += '<div class="bit' + (isA0 && p.ad0 ? ' s' : ' ctl') + '"><span class="lb">' +
+                 (isA0 && p.ad0 ? 'A0=引脚' : 'A' + i) + '</span>' + b + '</div>';
+      }
+      cells += '<div class="bit ack"><span class="lb">R/W</span>0/1</div>';
+      bitsHost.innerHTML = cells;
+
+      var t;
+      if ((t = $('addr-7hex'))) t.textContent = hx(hex7);
+      if ((t = $('addr-7bin'))) t.textContent = bin7(hex7);
+      if ((t = $('addr-w'))) t.textContent = hx(w8);
+      if ((t = $('addr-r'))) t.textContent = hx(r8);
+      if ((t = $('addr-hal'))) t.textContent = hx(w8);
+      if ((t = $('addr-wire'))) t.innerHTML = bin8(w8);
+      if ((t = $('code-a7'))) t.textContent = hx(hex7);
+      if ((t = $('code-aw'))) t.textContent = hx(w8);
+      if ((t = $('code-ar'))) t.textContent = hx(r8);
+      if ((t = $('code-hal1'))) t.textContent = hx(w8);
+      if ((t = $('code-hal2'))) t.textContent = hx(r8);
+
+      var nt = $('addr-note');
+      if (nt) {
+        nt.innerHTML = (p.note || '') +
+          '<br><b>7 位 ' + hx(hex7) + ' → 线上第一个字节 ' + hx(w8) + '（写）/ ' + hx(r8) + '（读）。</b>' +
+          'ST 的 HAL 和 CubeMX 要的是<b>右移前的 8 位</b>，填 ' + hx(w8) + '；填 ' + hx(hex7) + ' 会永远 NACK。';
+      }
+      var inpx = $('addr-input');
+      if (inpx && document.activeElement !== inpx) inpx.value = hx(hex7);
+    }
+
+    function bin7(v) {
+      var s = '', i;
+      for (i = 6; i >= 0; i--) s += ((v >> i) & 1);
+      return s.slice(0, 3) + ' ' + s.slice(3);
+    }
+
+    function bin8(v) {
+      var s = '', i;
+      for (i = 7; i >= 0; i--) s += ((v >> i) & 1);
+      return s.slice(0, 4) + ' ' + s.slice(4, 7) + '<b>' + s.slice(7) + '</b>';
+    }
+
+    var sel = $('addr-preset');
+    if (sel) sel.addEventListener('change', function () {
+      cur = sel.value; var p = PRESET[cur];
+      value = p.v & 0x7F;
+      if (!p.ad0) { /* 地址引脚不单独演示，保持输入值 */ }
+      els('button', $('addr-ad0')).forEach(function (b) { b.classList.toggle('active', +b.getAttribute('data-v') === (value & 1)); });
+      render();
+    });
+
+    var inpx = $('addr-input');
+    if (inpx) inpx.addEventListener('input', function () {
+      var m = /^0?x?([0-9a-f]{1,2})$/i.exec(inpx.value.trim());
+      if (!m) { inpx.style.borderColor = 'var(--red)'; return; }
+      var v = parseInt(m[1], 16) & 0x7F;
+      value = v; cur = 'custom';
+      if (sel) sel.value = 'custom';
+      els('button', $('addr-ad0')).forEach(function (b) { b.classList.toggle('active', +b.getAttribute('data-v') === (v & 1)); });
+      inpx.style.borderColor = '';
+      render();
+    });
+
+    var ad0Host = $('addr-ad0');
+    if (ad0Host) els('button', ad0Host).forEach(function (b) {
+      b.addEventListener('click', function () {
+        els('button', ad0Host).forEach(function (o) { o.classList.toggle('active', o === b); });
+        setAd0(+b.getAttribute('data-v'));
+        render();
+      });
+    });
+
+    if (ad0Host) els('button', ad0Host).forEach(function (b) { b.classList.toggle('active', +b.getAttribute('data-v') === 0); });
+    render();
+  })();
+
+  /* ================================================================= *
+   * 7. 完整帧步进器（09 节）
+   * ================================================================= */
+  (function () {
+    var cells = $('frame-cells'); if (!cells) return;
+    var step = 0, timer = 0;
+
+    var LINES = [
+      'HAL_I2C_Mem_Read(&hi2c1, 0xA1, 0x10, I2C_MEMADD_SIZE_8BIT, &val, 1, 100);',
+      '',
+      '/* 等价的逐段写法（能看清 S / 地址 / Sr / NACK 各在哪）： */',
+      'HAL_I2C_Master_Transmit(&hi2c1, 0xA0, &reg, 1, 100);   /* S Addr+W A Reg A */',
+      'HAL_I2C_Master_Receive (&hi2c1, 0xA1, &val, 1, 100);   /* Sr Addr+R A Data NACK P */'
+    ];
+
+    var FR = [
+      { lab: 'S',    cls: 'ctrl', who: '主机', ph: '起始条件', note: 'SCL 高电平期间 SDA 下降。这条边<code>只有 START 会用</code>，所以任何设备都能一眼认出"帧开始了"。', ln: 3 },
+      { lab: '0xA0', cls: '', who: '主机', ph: '从机地址 + 写', note: '7 位地址 <code>0x50</code> 左移一位、最低位填 0（写）。<b>注意线上下发的是 8 位</b>，这就是 CubeMX 里要填 <code>0xA0</code> 的原因。', ln: 3 },
+      { lab: 'ACK',  cls: 'ack', who: '从机', ph: '第 9 个时钟 · 从机应答', note: '主机释放 SDA 并给第 9 个时钟；地址匹配的从机把它拉低。<b>这一位是"有没有人对上号"的唯一证据</b>——读到高（NACK）就直接放弃。', ln: 3 },
+      { lab: '0x10', cls: '', who: '主机', ph: '寄存器地址', note: '第二个字节不是数据，是<code>要读的寄存器编号</code>。这是器件自己定的规则，不是 I2C 规范——换一颗芯片，这个字节的含义就变。', ln: 3 },
+      { lab: 'ACK',  cls: 'ack', who: '从机', ph: '从机确认收到寄存器地址', note: '和第 3 步形状完全相同，含义变了：这次是"寄存器地址我记下了，你可以开始读了"。', ln: 3 },
+      { lab: 'Sr',   cls: 'ctrl', who: '主机', ph: '重复起始', note: '<b>不发 STOP</b>，直接再来一个 START。为什么必须这样？因为 <b>STOP 会让从机把内部状态机复位</b>，刚写进去的寄存器指针就丢了。', ln: 4 },
+      { lab: '0xA1', cls: '', who: '主机', ph: '从机地址 + 读', note: '同一个 7 位地址，最低位改成 1。对从机来说这是"方向翻转"的明确指令：接下来换我发。', ln: 4 },
+      { lab: 'ACK',  cls: 'ack', who: '从机', ph: '从机准备发送', note: '这一次 ACK 之后，<b>SDA 的控制权正式交给从机</b>。主机必须把引脚切成输入 / 释放状态。', ln: 4 },
+      { lab: '0x5A', cls: 's', who: '从机', ph: '数据字节', note: '8 位全部由从机驱动（青色→橙色互换），主机只做一件事：在每个高半周期采样。', ln: 4 },
+      { lab: 'NACK', cls: 'nack', who: '主机', ph: '主机发 NACK', note: '只读 1 个字节，所以这是"最后一个字节"。主机在第 9 个时钟<b>不拉低</b>（释放即为 1），告诉从机"别再发了"。', ln: 4 },
+      { lab: 'P',    cls: 'ctrl', who: '主机', ph: '终止条件', note: 'SCL 高电平期间 SDA <b>上升</b>。总线释放，其他设备可以开始用。<code>HAL_I2C_Mem_Read()</code> 返回 <code>HAL_OK</code> 就发生在这之后。', ln: 4 }
+    ];
+
+    function render() {
+      cells.innerHTML = FR.map(function (f, i) {
+        return '<div class="fcell ' + f.cls + (i < step ? ' done' : '') + (i === step - 1 ? ' cur' : '') + '" data-i="' + i + '">' +
+               '<span class="lb">' + (i + 1) + '</span>' + f.lab + '</div>';
+      }).join('');
+
+      var idx = $('frame-idx'); if (idx) idx.textContent = '第 ' + step + ' / ' + FR.length + ' 步';
+      var cur = step > 0 ? FR[step - 1] : null;
+
+      var ph = $('frame-phase'), who = $('frame-who'), nt = $('frame-note');
+      if (ph) ph.textContent = cur ? cur.ph : '待开始';
+      if (who) { who.textContent = cur ? cur.who : '—'; who.style.color = cur ? (cur.who === '从机' ? COL.s : COL.m) : ''; }
+      if (nt) nt.innerHTML = cur ? cur.note : '点"下一步"。注意第 6 步的重复起始：它不是新的通信，只是把方向位翻成"读"。';
+
+      var code = $('frame-code');
+      if (code) {
+        code.innerHTML = highlightText('/* 一次"读寄存器"在 HAL 里是一行，但它内部就是这 11 步 */') + '\n' +
+          LINES.map(function (l, i) {
+            var on = cur && cur.ln === i;
+            return (on ? '<span class="hl">' : '') + highlightText(l) + (on ? '</span>' : '');
+          }).join('\n');
+      }
+    }
+
+    cells.addEventListener('click', function (e) {
+      var c = e.target.closest('.fcell'); if (!c) return;
+      step = +c.getAttribute('data-i') + 1; render();
+    });
+
+    var nx = $('frame-next'), au = $('frame-auto'), rs = $('frame-reset');
+    if (nx) nx.addEventListener('click', function () { if (step < FR.length) { step++; render(); } });
+    if (au) au.addEventListener('click', function () {
+      clearInterval(timer);
+      if (step >= FR.length) step = 0;
+      au.textContent = '停止';
+      timer = setInterval(function () {
+        if (step >= FR.length) { clearInterval(timer); timer = 0; au.textContent = '自动播放'; return; }
+        step++; render();
+      }, REDUCED ? 400 : 1500);
+    });
+    if (rs) rs.addEventListener('click', function () { clearInterval(timer); timer = 0; if (au) au.textContent = '自动播放'; step = 0; render(); });
+    render();
+  })();
+
+  /* ================================================================= *
+   * 8. 页面级：进度条 / 侧栏高亮 / 淡入 / 复制
+   * ================================================================= */
+  (function () {
+    var bar = $('progress');
+    function upd() {
+      var h = document.documentElement;
+      var max = h.scrollHeight - h.clientHeight;
+      if (bar) bar.style.width = (max > 0 ? ((h.scrollTop || document.body.scrollTop) / max) * 100 : 0).toFixed(2) + '%';
+    }
+    window.addEventListener('scroll', upd, { passive: true });
+    window.addEventListener('resize', upd);
+    upd();
+  })();
+
+  (function () {
+    var links = els('.side-nav a'), map = {};
+    links.forEach(function (a) { var id = (a.getAttribute('href') || '').slice(1); if (id) map[id] = a; });
+    var secs = els('main section[id]');
+    if (!('IntersectionObserver' in window)) return;
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        var a = map[en.target.id]; if (!a) return;
+        if (en.isIntersecting) { links.forEach(function (l) { l.classList.remove('active'); }); a.classList.add('active'); }
+      });
+    }, { rootMargin: '-30% 0px -55% 0px' });
+    secs.forEach(function (s) { io.observe(s); });
+  })();
+
+  (function () {
+    var targets = els('main .grid > .card, main .sim, main .figure, main details.ex');
+    if (!('IntersectionObserver' in window) || REDUCED) return;
+    targets.forEach(function (t) { t.classList.add('reveal'); });
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
+      });
+    }, { rootMargin: '0px 0px -8% 0px', threshold: .04 });
+    targets.forEach(function (t) { io.observe(t); });
+  })();
+
+  /* ================================================================= *
+   * 8. 静态代码块上色（含子元素的跳过：地址计算器 / 帧步进器自己会渲染）
+   * ================================================================= */
+  els('pre > code').forEach(function (c) {
+    if (c.children.length) return;
+    if (c.id === 'frame-code') return;
+    c.innerHTML = highlightText(c.textContent);
+  });
+
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.copy-btn'); if (!b) return;
+    var card = b.closest('.code-card'); if (!card) return;
+    var code = el('code', card); if (!code) return;
+    var txt = code.innerText;
+    function done() { var t = b.textContent; b.textContent = '已复制'; setTimeout(function () { b.textContent = t; }, 1400); }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, done);
+    else {
+      var ta = document.createElement('textarea');
+      ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (err) { }
+      document.body.removeChild(ta); done();
+    }
+  });
+
+})();
+</script>
+
+</main>
+
+</body>
+</html>

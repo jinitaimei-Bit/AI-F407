@@ -1,0 +1,1320 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1720">
+  <meta name="description" content="PID 单电机闭环控制学习文档：F103 + HAL 库 + CubeMX + Makefile 全流程。从为什么闭环讲到 P/I/D 直觉、位置式与增量式、硬件接线、CubeMX 配置、核心代码逐段精讲、可拖动 Kp/Ki/Kd 的在线仿真、参数整定五步法与新手踩坑集。">
+  <title>PID 学习文档｜单电机闭环控制（F103 · HAL · CubeMX · Makefile）</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1720'/%3E%3Cpath d='M10 40c8 0 10-18 18-18s10 12 18 12 8-8 8-8' fill='none' stroke='%2338d6c4' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <style>
+@charset "UTF-8";
+
+:root {
+  --ink: #13242c;
+  --ink-soft: #334750;
+  --muted: #64757b;
+  --navy: #0b1720;
+  --navy-2: #11242e;
+  --paper: #ffffff;
+  --canvas: #f3f6f5;
+  --line: #dce5e3;
+  --teal: #0d9f91;
+  --teal-bright: #38d6c4;
+  --teal-soft: #e4f6f2;
+  --orange: #e96e35;
+  --orange-soft: #fff0e8;
+  --blue: #3976d8;
+  --blue-soft: #eaf1fc;
+  --violet: #7c5cd6;
+  --violet-soft: #f1edfd;
+  --red: #c54e43;
+  --red-soft: #fff0ed;
+  --green: #2f9e63;
+  --green-soft: #e8f7ef;
+  --mono: "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --sans: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --shadow: 0 20px 50px rgba(16, 40, 46, .08);
+  --topbar: 60px;
+  --sidebar: 240px;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: calc(var(--topbar) + 16px); }
+body {
+  margin: 0; color: var(--ink); background: var(--canvas);
+  font-family: var(--sans); font-size: 16px; line-height: 1.78;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; }
+button { color: inherit; cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+code, pre { font-family: var(--mono); }
+code { font-size: .88em; background: #eef3f1; padding: 2px 6px; border-radius: 4px; }
+pre code { display: block; background: none; padding: 0; font-size: .86em; }
+p, h1, h2, h3, h4 { margin-top: 0; }
+p:last-child { margin-bottom: 0; }
+svg { display: block; max-width: 100%; height: auto; }
+::selection { background: #a8eade; color: var(--navy); }
+
+/* ---------- shell ---------- */
+.reading-progress { position: fixed; z-index: 120; top: 0; left: 0; right: 0; height: 3px; }
+.reading-progress span { display: block; width: 0; height: 100%; background: var(--teal-bright); transition: width .1s linear; }
+
+.topbar {
+  position: fixed; z-index: 100; inset: 0 0 auto 0; height: var(--topbar);
+  display: flex; align-items: center; padding: 0 24px; color: #d9e6e8;
+  background: rgba(11, 23, 32, .97); border-bottom: 1px solid #263a43;
+}
+.brand { display: inline-flex; align-items: center; gap: 10px; font: 700 17px/1 var(--mono); letter-spacing: .06em; }
+.brand svg { width: 28px; height: 28px; }
+.brand svg path { fill: none; stroke: var(--teal-bright); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.brand-dot { color: var(--teal-bright); }
+.topbar-meta { margin-left: auto; display: flex; gap: 8px; font: 600 11px/1 var(--mono); letter-spacing: .06em; }
+.badge { padding: 6px 9px; border: 1px solid #36505b; border-radius: 4px; white-space: nowrap; }
+.badge.accent { border-color: #2ec4b1; color: #8ff0e4; }
+@media (max-width: 900px) { .topbar-meta { display: none; } }
+
+.sidebar {
+  position: fixed; z-index: 80; top: var(--topbar); bottom: 0; left: 0; width: var(--sidebar);
+  background: #f8faf9; border-right: 1px solid var(--line); overflow-y: auto;
+}
+.sidebar-inner { display: flex; flex-direction: column; min-height: 100%; padding: 26px 18px 20px; }
+.sidebar-label { margin-bottom: 12px; color: var(--muted); font: 700 11px/1.4 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.sidebar nav { display: grid; gap: 3px; }
+.nav-link {
+  position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  color: #52636a; border-radius: 6px; font-size: 14px; line-height: 1.4;
+  transition: background .15s, color .15s;
+}
+.nav-link span { min-width: 20px; color: #9aabb0; font: 700 11px/1 var(--mono); }
+.nav-link:hover { background: #eef3f1; color: var(--ink); }
+.nav-link.active { background: var(--teal-soft); color: #0a7d72; font-weight: 600; }
+.nav-link.active span { color: var(--teal); }
+.sidebar-note {
+  margin-top: auto; padding: 13px; background: var(--paper);
+  border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; line-height: 1.6; color: var(--ink-soft);
+}
+@media (max-width: 900px) { .sidebar { display: none; } }
+
+main { margin-left: var(--sidebar); }
+@media (max-width: 900px) { main { margin-left: 0; } }
+.wrap { max-width: 980px; margin: 0 auto; padding: 0 28px; }
+
+/* ---------- hero ---------- */
+.hero { background: var(--navy); color: #d9e6e8; padding: 64px 0 56px; position: relative; overflow: hidden; }
+.hero::after {
+  content: ""; position: absolute; right: -120px; top: -120px; width: 380px; height: 380px;
+  border-radius: 50%; background: radial-gradient(circle, rgba(56, 214, 196, .14), transparent 65%);
+}
+.hero-kicker { margin-bottom: 14px; color: var(--teal-bright); font: 700 12px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; }
+.hero h1 { margin: 0 0 16px; font-size: 34px; line-height: 1.3; color: #fff; letter-spacing: .01em; }
+.hero h1 em { font-style: normal; color: var(--teal-bright); }
+.hero p.lead { max-width: 720px; margin: 0 0 22px; font-size: 16.5px; color: #b9cbcf; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  padding: 7px 12px; border: 1px solid #2c4550; border-radius: 999px;
+  background: rgba(17, 36, 46, .8); font: 600 12.5px/1.4 var(--mono); color: #9fd8cf;
+}
+.path-strip { margin-top: 30px; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.path-step {
+  padding: 11px 13px; border: 1px solid #2c4550; border-radius: 8px;
+  background: rgba(17, 36, 46, .6); font-size: 13px; line-height: 1.5; color: #b9cbcf;
+}
+.path-step b { display: block; color: var(--teal-bright); font: 700 11px/1.6 var(--mono); letter-spacing: .1em; }
+
+/* ---------- sections ---------- */
+section.chapter { padding: 56px 0 12px; }
+.ch-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 8px; }
+.ch-num {
+  flex: none; padding: 6px 12px; border-radius: 6px; background: var(--navy); color: var(--teal-bright);
+  font: 700 13px/1 var(--mono); letter-spacing: .08em;
+}
+.ch-head h2 { margin: 0; font-size: 26px; line-height: 1.35; }
+.ch-sub { margin: 0 0 26px; color: var(--muted); font-size: 15px; }
+
+.card { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 22px 24px; box-shadow: var(--shadow); margin-bottom: 20px; }
+.card > h3:first-child { margin-top: 0; }
+.card h3 { font-size: 18.5px; margin: 4px 0 12px; }
+.card h4 { font-size: 15.5px; margin: 18px 0 8px; }
+.lead-in { color: var(--ink-soft); }
+
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.role-card { border-radius: 10px; padding: 16px 18px; border: 1px solid var(--line); background: var(--paper); }
+.role-card h4 { margin: 0 0 8px; font-size: 16px; display: flex; align-items: center; gap: 9px; }
+.role-card p { font-size: 14px; line-height: 1.7; color: var(--ink-soft); margin-bottom: 0; }
+.role-tag { display: inline-block; padding: 3px 8px; border-radius: 4px; font: 700 11px/1.4 var(--mono); }
+.role-p { background: var(--blue-soft); color: var(--blue); }
+.role-i { background: var(--orange-soft); color: var(--orange); }
+.role-d { background: var(--violet-soft); color: var(--violet); }
+.role-card.edge-p { border-top: 3px solid var(--blue); }
+.role-card.edge-i { border-top: 3px solid var(--orange); }
+.role-card.edge-d { border-top: 3px solid var(--violet); }
+
+.callout { border-radius: 10px; padding: 14px 18px; margin: 14px 0; font-size: 14.5px; line-height: 1.7; border: 1px solid; }
+.callout b:first-child { display: inline-block; margin-right: 6px; }
+.callout.tip { background: var(--teal-soft); border-color: #bfe8e0; }
+.callout.warn { background: var(--orange-soft); border-color: #f5cdb4; }
+.callout.danger { background: var(--red-soft); border-color: #efc4bd; }
+.callout.info { background: var(--blue-soft); border-color: #c4d8f2; }
+
+table { width: 100%; border-collapse: collapse; margin: 12px 0 6px; font-size: 14px; line-height: 1.6; }
+th, td { border: 1px solid var(--line); padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #eef4f2; font-weight: 700; font-size: 13px; }
+tbody tr:nth-child(even) { background: #fafcfc; }
+td code, th code { white-space: nowrap; }
+table .ok { color: var(--green); font-weight: 700; }
+table .no { color: var(--red); font-weight: 700; }
+
+pre.code-block {
+  margin: 12px 0 6px; padding: 16px 18px; overflow-x: auto;
+  background: var(--navy); color: #d7e4e7; border-radius: 10px; line-height: 1.62;
+}
+pre.code-block .fname {
+  display: block; margin: -16px -18px 14px; padding: 8px 18px;
+  background: var(--navy-2); color: #8ff0e4; font: 600 12px/1.6 var(--mono); letter-spacing: .05em;
+  border-bottom: 1px solid #263a43;
+}
+.tk-k { color: #c792ea; }  /* keyword */
+.tk-s { color: #f0b07c; }  /* string */
+.tk-c { color: #6b8a94; font-style: italic; }  /* comment */
+.tk-n { color: #82d8ff; }  /* number */
+.tk-p { color: #57d4c0; }  /* preprocessor */
+.tk-f { color: #9fc8ff; }  /* hal api */
+
+.formula {
+  margin: 14px 0; padding: 16px 20px; background: var(--navy); color: #e3eef0;
+  border-radius: 10px; font: 500 16px/2 var(--mono); text-align: center; overflow-x: auto;
+}
+.formula .hi { color: var(--teal-bright); }
+.formula .hi2 { color: #f0b07c; }
+.formula .hi3 { color: #c792ea; }
+
+figure { margin: 16px 0; }
+figcaption { margin-top: 8px; color: var(--muted); font-size: 13px; text-align: center; }
+.diagram { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 18px; box-shadow: var(--shadow); }
+.diagram .lbl { font: 600 13px/1.4 var(--sans); fill: var(--ink); }
+.diagram .mono { font: 600 12px/1.4 var(--mono); }
+.diagram .box { fill: #f4faf8; stroke: var(--teal); stroke-width: 1.6; rx: 8; }
+.diagram .box2 { fill: var(--blue-soft); stroke: var(--blue); stroke-width: 1.6; }
+.diagram .box3 { fill: var(--orange-soft); stroke: var(--orange); stroke-width: 1.6; }
+.diagram .wire { stroke: #4a6a75; stroke-width: 2; fill: none; }
+.diagram .wire-hi { stroke: var(--teal); stroke-width: 2.4; fill: none; }
+.diagram .arrow { fill: #4a6a75; }
+.diagram .sum { fill: #fff; stroke: var(--ink-soft); stroke-width: 1.8; }
+
+/* ---------- simulator ---------- */
+.sim-shell { background: var(--navy); border-radius: 12px; padding: 18px 20px 20px; box-shadow: var(--shadow); }
+.sim-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+.sim-top h3 { margin: 0; color: #fff; font-size: 16px; }
+.sim-top .spacer { flex: 1; }
+.sim-btn {
+  padding: 8px 16px; border-radius: 8px; border: 1px solid #2c4550;
+  background: var(--navy-2); color: #d9e6e8; font-size: 13.5px; user-select: none;
+}
+.sim-btn:hover { border-color: var(--teal); color: #fff; }
+.sim-btn.primary { background: var(--teal); border-color: var(--teal); color: #06231f; font-weight: 700; }
+.sim-btn.danger { border-color: #7e4640; }
+.sim-btn:active { transform: translateY(1px); }
+.sim-canvas-box { border: 1px solid #263a43; border-radius: 8px; overflow: hidden; background: #0d1e28; }
+.sim-canvas-box canvas { display: block; width: 100%; height: 340px; }
+.sim-legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; font: 600 12px/1 var(--mono); color: #9db4bb; }
+.sim-legend i { display: inline-block; width: 22px; height: 0; border-top: 3px solid; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.sim-controls { margin-top: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 22px; }
+.sim-ctl label { display: flex; justify-content: space-between; color: #9db4bb; font: 600 12.5px/1 var(--mono); margin-bottom: 7px; }
+.sim-ctl label output { color: var(--teal-bright); }
+.sim-ctl input[type=range] { width: 100%; accent-color: #38d6c4; }
+.sim-presets { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; }
+.sim-readout { margin-top: 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
+.sim-readout div { padding: 10px 12px; border: 1px solid #263a43; border-radius: 8px; background: var(--navy-2); }
+.sim-readout small { display: block; color: #7e97a0; font: 600 11px/1 var(--mono); letter-spacing: .06em; margin-bottom: 5px; }
+.sim-readout b { color: #fff; font: 700 17px/1 var(--mono); }
+
+/* ---------- pitfall cards ---------- */
+.pit { border-left: 4px solid var(--red); background: var(--paper); border-radius: 8px; padding: 14px 18px; margin-bottom: 12px; border-top: 1px solid var(--line); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.pit h4 { margin: 0 0 8px; font-size: 15.5px; }
+.pit dl { margin: 0; display: grid; grid-template-columns: 58px 1fr; gap: 4px 10px; font-size: 14px; }
+.pit dt { color: var(--muted); font-weight: 700; font-size: 12.5px; padding-top: 2px; }
+.pit dd { margin: 0; color: var(--ink-soft); }
+
+/* ---------- misc ---------- */
+.kv-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 18px 0; }
+.kv { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.kv b { display: block; color: var(--teal); font: 700 13px/1.6 var(--mono); letter-spacing: .04em; }
+.kv span { font-size: 14px; color: var(--ink-soft); }
+.finish-note {
+  margin: 50px 0 60px; padding: 22px 26px; border-radius: 12px;
+  background: var(--navy); color: #b9cbcf; font-size: 14.5px; line-height: 1.8;
+}
+.finish-note b { color: var(--teal-bright); }
+footer { padding: 26px 0 40px; color: var(--muted); font-size: 12.5px; text-align: center; }
+@media print {
+  .topbar, .sidebar, .reading-progress, .sim-shell .sim-controls { display: none; }
+  main { margin-left: 0; }
+  body { background: #fff; }
+}
+</style>
+</head>
+<body>
+<div class="reading-progress"><span id="progressBar"></span></div>
+
+<header class="topbar">
+  <a class="brand" href="#top">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M10 40c8 0 10-18 18-18s10 12 18 12 8-8 8-8"/></svg>
+    PID<span class="brand-dot">·</span>单电机闭环
+  </a>
+  <div class="topbar-meta">
+    <span class="badge">F103C8T6</span>
+    <span class="badge">HAL</span>
+    <span class="badge">CubeMX</span>
+    <span class="badge accent">Makefile</span>
+  </div>
+</header>
+
+<aside class="sidebar">
+  <div class="sidebar-inner">
+    <div class="sidebar-label">目录 · 11 节</div>
+    <nav id="sideNav">
+      <a class="nav-link" href="#ch1"><span>01</span>为什么要闭环</a>
+      <a class="nav-link" href="#ch2"><span>02</span>P、I、D 三个角色</a>
+      <a class="nav-link" href="#ch3"><span>03</span>位置式 vs 增量式</a>
+      <a class="nav-link" href="#ch4"><span>04</span>系统设计与接线</a>
+      <a class="nav-link" href="#ch5"><span>05</span>CubeMX + Makefile</a>
+      <a class="nav-link" href="#ch6"><span>06</span>核心代码精讲</a>
+      <a class="nav-link" href="#ch7"><span>07</span>在线仿真实验室</a>
+      <a class="nav-link" href="#ch8"><span>08</span>参数整定实战</a>
+      <a class="nav-link" href="#ch9"><span>09</span>工程保护七件武器</a>
+      <a class="nav-link" href="#ch10"><span>10</span>新手踩坑集</a>
+      <a class="nav-link" href="#appendix"><span>附录</span>速查表与下一步</a>
+    </nav>
+    <div class="sidebar-note">
+      <span style="color:var(--teal)">●</span>&nbsp;约定：全文目标/实际速度单位均为
+      <b>计数 / 40ms</b>，PID 输出范围 <b>±100</b>（对应 PWM 占空比百分比）。
+    </div>
+  </div>
+</aside>
+
+<main id="top">
+
+<!-- ============ 封面 ============ -->
+<div class="hero">
+  <div class="wrap">
+    <div class="hero-kicker">PID Learning Doc · One Motor · Closed Loop</div>
+    <h1>让一个电机<em>转得准</em>：PID 闭环控制完整学习文档</h1>
+    <p class="lead">
+      从「为什么开环不行」一路讲到「参数整定上手」。硬件只围绕<strong>一个带编码器的直流减速电机</strong>，
+      开发方式统一为 <strong>STM32F103 + HAL 库 + CubeMX + Makefile</strong>（VSCode 直接 make，不依赖 Keil IDE）。
+      理论、接线、配置、代码、仿真、整定、避坑 —— 一份文档走完整个闭环。
+    </p>
+    <div class="chip-row">
+      <span class="chip">理论 3 章</span>
+      <span class="chip">工程 3 章</span>
+      <span class="chip">可拖动仿真 1 站</span>
+      <span class="chip">整定方法论</span>
+      <span class="chip">6 个经典坑</span>
+      <span class="chip">SPL ↔ HAL 速查</span>
+    </div>
+    <div class="path-strip">
+      <div class="path-step"><b>STEP 1</b>理解闭环思想（01–03 章）</div>
+      <div class="path-step"><b>STEP 2</b>接线与系统设计（04 章）</div>
+      <div class="path-step"><b>STEP 3</b>CubeMX + Makefile 建工程（05 章）</div>
+      <div class="path-step"><b>STEP 4</b>读懂五段核心代码（06 章）</div>
+      <div class="path-step"><b>STEP 5</b>仿真里玩一遍参数（07 章）</div>
+      <div class="path-step"><b>STEP 6</b>上板整定 + 避坑（08–10 章）</div>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+
+<!-- ============ 第1章 ============ -->
+<section class="chapter" id="ch1">
+  <div class="ch-head"><span class="ch-num">01</span><h2>为什么要闭环</h2></div>
+  <p class="ch-sub">你在《6-5 PWM 驱动直流电机》里开过环，在《6-8 编码器接口测速》里做过「眼睛」——这一章把两者接起来。</p>
+
+  <div class="card">
+    <h3>1.1 开环的痛：占空比 ≠ 速度</h3>
+    <p>开环系统里你只能控制「给了多少电」，控制不了「转到多快」：</p>
+    <table>
+      <thead><tr><th>场景</th><th>你给的 PWM</th><th>实际转速</th><th>问题</th></tr></thead>
+      <tbody>
+        <tr><td>空载、电池 8.4V</td><td><code>60%</code></td><td>比如 180 计数/40ms</td><td>—</td></tr>
+        <tr><td>手指轻捏轮子</td><td><code>60%</code></td><td>掉到 90 计数/40ms</td><td class="no">负载一变速度就掉</td></tr>
+        <tr><td>电池用久降到 7.0V</td><td><code>60%</code></td><td>整体缩水约 15%</td><td class="no">电压一掉速度就掉</td></tr>
+        <tr><td>换一台同型号电机</td><td><code>60%</code></td><td>又是另一回事</td><td class="no">个体差异无法复现</td></tr>
+      </tbody>
+    </table>
+    <p>结论：<strong>PWM 占空比和转速之间根本没有稳定的对应关系</strong>。想让轮子「稳稳转在 150 计数/40ms」，靠拍脑袋给占空比是做不到的。</p>
+  </div>
+
+  <div class="card">
+    <h3>1.2 闭环：把「眼睛」接进决策</h3>
+    <p>闭环的本质只有一句话：<strong>用测量值和目标的差（误差），不断修正输出</strong>。它成立需要三个必备条件，缺一不可：</p>
+    <div class="kv-strip">
+      <div class="kv"><b>① 能设目标</b><span>Target：比如 100 计数/40ms，来自按键、串口或电位器</span></div>
+      <div class="kv"><b>② 能测量</b><span>Actual：TIM3 编码器接口，硬件自动计数，软件只管读</span></div>
+      <div class="kv"><b>③ 能算控制律</b><span>PID：拿误差算出该加多少油门（本教程的主角）</span></div>
+    </div>
+
+    <figure>
+      <div class="diagram">
+        <svg viewBox="0 0 960 200" role="img" aria-label="闭环控制框图：目标值与测量值求差得到误差，PID 计算输出，驱动电机，编码器测速反馈">
+          <!-- 目标 -->
+          <rect class="box2" x="16" y="66" width="118" height="54" rx="8"/>
+          <text class="lbl" x="75" y="88" text-anchor="middle">目标值</text>
+          <text class="mono" x="75" y="106" text-anchor="middle" fill="#3976d8">Target</text>
+          <line class="wire" x1="134" y1="93" x2="168" y2="93"/>
+          <polygon class="arrow" points="168,88 178,93 168,98"/>
+          <!-- 求和 -->
+          <circle class="sum" cx="196" cy="93" r="17"/>
+          <text class="mono" x="196" y="99" text-anchor="middle">Σ</text>
+          <text class="mono" x="207" y="122" fill="#c54e43">−</text>
+          <text class="mono" x="188" y="66" fill="#2f9e63">＋</text>
+          <line class="wire-hi" x1="213" y1="93" x2="268" y2="93"/>
+          <polygon points="268,88 278,93 268,98" fill="#0d9f91"/>
+          <text class="mono" x="244" y="80" text-anchor="middle" fill="#c54e43">误差 e[k]</text>
+          <!-- PID -->
+          <rect class="box" x="278" y="66" width="150" height="54" rx="8"/>
+          <text class="lbl" x="353" y="88" text-anchor="middle">PID 控制律</text>
+          <text class="mono" x="353" y="106" text-anchor="middle" fill="#0d9f91">PID_Update()</text>
+          <line class="wire-hi" x1="428" y1="93" x2="488" y2="93"/>
+          <polygon points="488,88 498,93 488,98" fill="#0d9f91"/>
+          <text class="mono" x="460" y="80" text-anchor="middle" fill="#e96e35">输出 ±100</text>
+          <!-- 执行 -->
+          <rect class="box3" x="498" y="66" width="170" height="54" rx="8"/>
+          <text class="lbl" x="583" y="88" text-anchor="middle">TB6612 + PWM</text>
+          <text class="mono" x="583" y="106" text-anchor="middle" fill="#e96e35">Motor_SetPWM()</text>
+          <line class="wire-hi" x1="668" y1="93" x2="722" y2="93"/>
+          <polygon points="722,88 732,93 722,98" fill="#0d9f91"/>
+          <!-- 电机 -->
+          <rect class="box" x="732" y="66" width="140" height="54" rx="8"/>
+          <text class="lbl" x="802" y="88" text-anchor="middle">直流减速电机</text>
+          <text class="mono" x="802" y="106" text-anchor="middle" fill="#0d9f91">转速 v[k]</text>
+          <!-- 反馈 -->
+          <line class="wire" x1="872" y1="93" x2="908" y2="93"/>
+          <line class="wire" x1="908" y1="93" x2="908" y2="168"/>
+          <line class="wire" x1="908" y1="168" x2="620" y2="168"/>
+          <rect class="box2" x="540" y="146" width="160" height="44" rx="8"/>
+          <text class="lbl" x="620" y="163" text-anchor="middle">编码器接口</text>
+          <text class="mono" x="620" y="180" text-anchor="middle" fill="#3976d8">Encoder_Get()</text>
+          <line class="wire" x1="540" y1="168" x2="196" y2="168"/>
+          <line class="wire" x1="196" y1="168" x2="196" y2="110"/>
+          <polygon class="arrow" points="191,110 196,120 201,110"/>
+          <text class="mono" x="380" y="160" text-anchor="middle" fill="#64757b">测量反馈 · 每 40ms 一拍</text>
+        </svg>
+      </div>
+      <figcaption>闭环控制框图：误差驱动 PID，PID 驱动电机，编码器把结果喂回来 —— 每 40ms 重复一次</figcaption>
+    </figure>
+  </div>
+
+  <div class="card">
+    <h3>1.3 闭环带来什么</h3>
+    <table>
+      <thead><tr><th>能力</th><th>开环</th><th>闭环</th></tr></thead>
+      <tbody>
+        <tr><td>负载突变（捏轮子）</td><td class="no">速度直接掉</td><td class="ok">自动加大油门拉回目标</td></tr>
+        <tr><td>电池电压跌落</td><td class="no">整体变慢</td><td class="ok">输出自动补偿，速度不变</td></tr>
+        <tr><td>目标可编程</td><td>只能调占空比</td><td class="ok">「给我 150 计数/40ms」直接说</td></tr>
+        <tr><td>重复性</td><td class="no">换电池就变样</td><td class="ok">今天和明天一个样</td></tr>
+      </tbody>
+    </table>
+    <div class="callout tip"><b>一句话记住本章</b>：开环控制的是「原因」（电压），闭环控制的是「结果」（速度）。PID 就是那个不断比较「结果差多少」并修正「原因」的算法。</div>
+  </div>
+</section>
+
+<!-- ============ 第2章 ============ -->
+<section class="chapter" id="ch2">
+  <div class="ch-head"><span class="ch-num">02</span><h2>P、I、D 三个角色</h2></div>
+  <p class="ch-sub">别急着背公式。先把三个角色当三个人看：P 看「现在」，I 记「过去」，D 盯「趋势」。</p>
+
+  <div class="grid3">
+    <div class="role-card edge-p">
+      <h4><span class="role-tag role-p">P · 比例</span>现在差多少</h4>
+      <p>误差越大，油门给得越猛。<strong>响应快</strong>是它的优点；但纯 P 有个躲不开的宿命——<strong>稳态误差</strong>（下面 2.4 节推导）。Kp 加大了响应快，但太大会来回冲。</p>
+    </div>
+    <div class="role-card edge-i">
+      <h4><span class="role-tag role-i">I · 积分</span>过去欠了多少</h4>
+      <p>把历史误差<strong>累加</strong>起来。只要还没到目标，累加值就一直涨，输出就一直加力——直到误差归零。它负责<strong>消灭稳态误差</strong>；代价是反应慢、容易「记仇过头」（积分饱和）。</p>
+    </div>
+    <div class="role-card edge-d">
+      <h4><span class="role-tag role-d">D · 微分</span>正在变多快</h4>
+      <p>看误差的<strong>变化率</strong>：冲得太快就提前松油门，像阻尼器一样压超调。它对噪声极其敏感——编码器抖一格，微分项就是一大下（08 章会用数据说明它的窗口有多窄）。</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>2.1 连续公式 → 单片机上的离散公式</h3>
+    <p>教科书上的连续形式没法直接跑在单片机上——单片机没有「连续」，只有「每 40ms 算一次」。把积分变累加、微分变差分：</p>
+    <div class="formula">
+      连续：u(t) = K<sub>p</sub>·e(t) + K<sub>i</sub>·∫e·dt + K<sub>d</sub>·de/dt
+    </div>
+    <div class="formula">
+      离散：u[k] = K<sub>p</sub>·e[k] <span class="hi">+ K<sub>i</sub>·Σe</span> <span class="hi2">+ K<sub>d</sub>·(e[k]−e[k−1])</span>
+    </div>
+    <ul>
+      <li><strong>Σe</strong>：误差累加和（代码里的 <code>ErrorInt</code>），就是积分的离散替身；</li>
+      <li><strong>e[k]−e[k−1]</strong>：这次误差减上次误差，就是微分的离散替身；</li>
+      <li>采样周期 T（本文 40ms）被「吸收」进 Ki、Kd 里——公式最简，但<strong>参数从此和采样周期绑定</strong>（坑 12 的伏笔）。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>2.2 为什么「纯 P 一定消不掉稳态误差」（必须理解的推导）</h3>
+    <p>电机匀速转动时，需要<strong>一个恒定的输出</strong>去顶住摩擦和负载（比如维持 100 计数/40ms 需要 33% 占空比）。设这个「必需输出」为 <code>Out*</code>：</p>
+    <div class="formula">稳态要求：Out* = K<sub>p</sub> · e&nbsp;&nbsp;⟹&nbsp;&nbsp;e = Out* / K<sub>p</sub> <span class="hi">≠ 0</span></div>
+    <p>只要输出全靠误差撑着，误差就永远不能是零——<strong>误差为零则输出为零，输出为零电机就停了</strong>。这不是参数没调好，是纯 P 的结构性缺陷。</p>
+    <p>而 I 项不一样：<code>ErrorInt</code> 是<strong>存量</strong>。就算误差归零，累加和还留在那里，继续提供输出。它把「此刻的误差」转化成「历史的积累」，稳态时输出由存量维持，误差自然归零。</p>
+    <div class="callout info"><b>类比</b>：P 是「现在渴多少喝多少水」，永远差一口；I 是「往水缸里存水」，缸里的水（ErrorInt）在你解渴之后依然供应着龙头。</div>
+  </div>
+
+  <div class="card">
+    <h3>2.3 三个参数的性格速查</h3>
+    <table>
+      <thead><tr><th>参数</th><th>调大它</th><th>代价 / 副作用</th></tr></thead>
+      <tbody>
+        <tr><td><code>Kp</code></td><td>响应更快，静态刚度更高</td><td>超调、振荡，太大会失控</td></tr>
+        <tr><td><code>Ki</code></td><td>消灭稳态误差更快</td><td>超调变大、积分饱和，太大振荡</td></tr>
+        <tr><td><code>Kd</code></td><td>阻尼增大，超调变小</td><td>放大噪声；低分辨率编码器上窗口极窄</td></tr>
+      </tbody>
+    </table>
+    <div class="callout tip"><b>先玩再学</b>：现在就可以跳到 <a href="#ch7" style="color:var(--teal);font-weight:700">第 07 章 · 在线仿真实验室</a>，把 Kp/Ki/Kd 三个滑块各拉一遍，回来接着读——手感比文字更早建立直觉。</div>
+  </div>
+</section>
+
+<!-- ============ 第3章 ============ -->
+<section class="chapter" id="ch3">
+  <div class="ch-head"><span class="ch-num">03</span><h2>位置式 vs 增量式</h2></div>
+  <p class="ch-sub">同一套思想，两种离散写法。单电机定速两种都能用；教程主推位置式（直观），增量式只差三行。</p>
+
+  <div class="card">
+    <h3>3.1 两种公式</h3>
+    <div class="formula">位置式：u[k] = K<sub>p</sub>·e[k] + K<sub>i</sub>·Σe + K<sub>d</sub>·(e[k]−e[k−1])&nbsp;&nbsp;<span class="hi">直接输出全量</span></div>
+    <div class="formula">增量式：Δu[k] = K<sub>p</sub>·(e[k]−e[k−1]) + K<sub>i</sub>·e[k] + K<sub>d</sub>·(e[k]−2e[k−1]+e[k−2])&nbsp;&nbsp;<span class="hi">输出变化量，累加到 u</span></div>
+    <p>增量式就是把位置式<strong>相邻两拍相减</strong>的结果：Σe 在相减中消掉了，于是不再需要维护累加和，代价是要多记一拍误差 <code>e[k−2]</code>。</p>
+  </div>
+
+  <div class="card">
+    <h3>3.2 对照表</h3>
+    <table>
+      <thead><tr><th>维度</th><th>位置式</th><th>增量式</th></tr></thead>
+      <tbody>
+        <tr><td>输出含义</td><td>直接是要给的 PWM 全量</td><td>是 PWM 的<strong>变化量</strong>，要 <code>Out += Δu</code></td></tr>
+        <tr><td>需要记住的状态</td><td><code>ErrorInt</code>、<code>Error0/1</code></td><td><code>Error0/1/2</code>、<code>Out</code></td></tr>
+        <tr><td>积分饱和</td><td>会发生，要专门防（09 章）</td><td>天然较轻，但仍可能发生</td></tr>
+        <tr><td>输出突变</td><td>一拍之内可以跳满</td><td>每拍最多挪一点，天然平滑</td></tr>
+        <tr><td>代码直观性</td><td class="ok">与公式一一对应，教学首选</td><td>公式要展开推一下</td></tr>
+        <tr><td>典型场景</td><td>定速、定位置、舵机角度</td><td>电机调速、步进/阀门类执行器</td></tr>
+      </tbody>
+    </table>
+    <div class="callout tip"><b>本教程怎么选</b>：主代码用<strong>位置式</strong>（第 06 章），因为它和公式逐项对应，最适合建立直觉；增量式在第 06.5 节给出替换段，改动只有中断里那几行。</div>
+  </div>
+</section>
+
+<!-- ============ 第4章 ============ -->
+<section class="chapter" id="ch4">
+  <div class="ch-head"><span class="ch-num">04</span><h2>系统设计与硬件接线</h2></div>
+  <p class="ch-sub">一个电机 = PWM 调速（TIM2）+ 方向（GPIO）+ 编码器测速（TIM3）。驱动芯片用最常见的 TB6612FNG。</p>
+
+  <div class="card">
+    <h3>4.1 全系统接线图</h3>
+    <figure>
+      <div class="diagram">
+        <svg viewBox="0 0 960 354" role="img" aria-label="接线图：F103 的 PA0/PB12/PB13 接 TB6612，TB6612 输出接电机，编码器 A/B 接 PA6/PA7">
+          <!-- 电源条 -->
+          <rect x="30" y="18" width="900" height="34" rx="8" fill="#fff0ed" stroke="#f5cdb4"/>
+          <text class="mono" x="480" y="40" text-anchor="middle" fill="#c54e43">电源：VM ← 电池 7.4~12V（电机电源）｜VCC / 编码器 VCC / STBY ← 3.3V｜所有 GND 必须共地！</text>
+          <!-- MCU -->
+          <rect class="box2" x="40" y="76" width="230" height="244" rx="10"/>
+          <text class="lbl" x="155" y="104" text-anchor="middle" font-weight="700">STM32F103C8T6</text>
+          <text class="mono" x="155" y="122" text-anchor="middle" fill="#3976d8">72 MHz · TIM2 / TIM3 / TIM1</text>
+          <g font-family="monospace" font-size="13">
+            <rect x="196" y="140" width="74" height="26" rx="5" fill="#eaf1fc" stroke="#3976d8"/><text x="233" y="158" text-anchor="middle" fill="#13242c">PA0</text>
+            <rect x="196" y="180" width="74" height="26" rx="5" fill="#eaf1fc" stroke="#3976d8"/><text x="233" y="198" text-anchor="middle" fill="#13242c">PB12</text>
+            <rect x="196" y="220" width="74" height="26" rx="5" fill="#eaf1fc" stroke="#3976d8"/><text x="233" y="238" text-anchor="middle" fill="#13242c">PB13</text>
+            <rect x="196" y="264" width="74" height="26" rx="5" fill="#e8f7ef" stroke="#2f9e63"/><text x="233" y="282" text-anchor="middle" fill="#13242c">PA6</text>
+            <rect x="196" y="292" width="74" height="26" rx="5" fill="#e8f7ef" stroke="#2f9e63"/><text x="233" y="310" text-anchor="middle" fill="#13242c">PA7</text>
+          </g>
+          <text class="mono" x="155" y="166" text-anchor="end" fill="#e96e35">TIM2_CH1</text>
+          <text class="mono" x="155" y="206" text-anchor="end" fill="#e96e35">GPIO</text>
+          <text class="mono" x="155" y="246" text-anchor="end" fill="#e96e35">GPIO</text>
+          <text class="mono" x="155" y="281" text-anchor="end" fill="#2f9e63">TIM3 编码器</text>
+          <text class="mono" x="155" y="309" text-anchor="end" fill="#2f9e63">A 相 ← 反馈</text>
+          <!-- TB6612 -->
+          <rect class="box3" x="380" y="96" width="210" height="200" rx="10"/>
+          <text class="lbl" x="485" y="124" text-anchor="middle" font-weight="700">TB6612FNG</text>
+          <text class="mono" x="485" y="142" text-anchor="middle" fill="#e96e35">双路电机驱动（只用 A 路）</text>
+          <g font-family="monospace" font-size="13">
+            <rect x="380" y="158" width="64" height="24" rx="5" fill="#fff" stroke="#e96e35"/><text x="412" y="175" text-anchor="middle">PWMA</text>
+            <rect x="380" y="192" width="64" height="24" rx="5" fill="#fff" stroke="#e96e35"/><text x="412" y="209" text-anchor="middle">AIN1</text>
+            <rect x="380" y="226" width="64" height="24" rx="5" fill="#fff" stroke="#e96e35"/><text x="412" y="243" text-anchor="middle">AIN2</text>
+            <rect x="526" y="158" width="64" height="24" rx="5" fill="#fff" stroke="#e96e35"/><text x="558" y="175" text-anchor="middle">AO1</text>
+            <rect x="526" y="192" width="64" height="24" rx="5" fill="#fff" stroke="#e96e35"/><text x="558" y="209" text-anchor="middle">AO2</text>
+          </g>
+          <!-- wires MCU->TB6612 -->
+          <line class="wire-hi" x1="270" y1="153" x2="380" y2="170"/>
+          <line class="wire" x1="270" y1="193" x2="380" y2="204"/>
+          <line class="wire" x1="270" y1="233" x2="380" y2="238"/>
+          <!-- motor -->
+          <rect class="box" x="700" y="120" width="210" height="96" rx="10"/>
+          <text class="lbl" x="805" y="152" text-anchor="middle" font-weight="700">直流减速电机 ×1</text>
+          <text class="mono" x="805" y="172" text-anchor="middle" fill="#0d9f91">减速比 1:30 · 额定 7.4~12V</text>
+          <text class="mono" x="805" y="192" text-anchor="middle" fill="#0d9f91">尾部带霍尔编码器</text>
+          <line class="wire-hi" x1="590" y1="170" x2="700" y2="168"/>
+          <!-- 编码器 A/B 反馈线：沿底部绕回 MCU -->
+          <path class="wire" d="M270 277 L336 277 L336 328 L668 328 L668 292 L700 292"/>
+          <path class="wire" d="M270 305 L356 305 L356 314 L644 314 L644 306 L700 306"/>
+          <text class="mono" x="288" y="270" fill="#2f9e63">A 相</text>
+          <text class="mono" x="368" y="300" fill="#2f9e63">B 相</text>
+          <text class="mono" x="460" y="349" fill="#64757b">A/B 反馈回到 TIM3 编码器接口</text>
+          <!-- encoder -->
+          <rect class="box" x="700" y="248" width="210" height="72" rx="10"/>
+          <text class="lbl" x="805" y="274" text-anchor="middle" font-weight="700">编码器信号</text>
+          <text class="mono" x="805" y="294" text-anchor="middle" fill="#0d9f91">A 相 → PA6　B 相 → PA7</text>
+          <text class="mono" x="805" y="310" text-anchor="middle" fill="#64757b">VCC 3.3V · GND 共地</text>
+          <line class="wire" x1="805" y1="216" x2="805" y2="248" stroke-dasharray="5 4"/>
+          <text class="mono" x="672" y="240" text-anchor="end" fill="#64757b">编码器装在电机尾部</text>
+        </svg>
+      </div>
+      <figcaption>单电机系统接线：三根控制线（PWM + 两个方向脚），两根反馈线（编码器 A/B）</figcaption>
+    </figure>
+  </div>
+
+  <div class="card">
+    <h3>4.2 接线表（照抄即可）</h3>
+    <table>
+      <thead><tr><th>模块引脚</th><th>接到 F103</th><th>外设</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>TB6612 · PWMA</td><td><code>PA0</code></td><td>TIM2_CH1</td><td>PWM 调速，10 kHz</td></tr>
+        <tr><td>TB6612 · AIN1</td><td><code>PB12</code></td><td>GPIO_Output</td><td>方向脚 1</td></tr>
+        <tr><td>TB6612 · AIN2</td><td><code>PB13</code></td><td>GPIO_Output</td><td>方向脚 2</td></tr>
+        <tr><td>TB6612 · STBY</td><td><code>3.3V</code></td><td>—</td><td>芯片使能，恒高</td></tr>
+        <tr><td>TB6612 · VM</td><td><code>电池 +</code></td><td>—</td><td>7.4~12V，电机电源</td></tr>
+        <tr><td>TB6612 · AO1 / AO2</td><td><code>电机两线</code></td><td>—</td><td>接反了方向会反，交换即可</td></tr>
+        <tr><td>编码器 · A 相</td><td><code>PA6</code></td><td>TIM3_CH1</td><td>输入捕获通道 1</td></tr>
+        <tr><td>编码器 · B 相</td><td><code>PA7</code></td><td>TIM3_CH2</td><td>输入捕获通道 2</td></tr>
+        <tr><td>编码器 · VCC / GND</td><td><code>3.3V / GND</code></td><td>—</td><td>共地！</td></tr>
+      </tbody>
+    </table>
+
+    <h4>TB6612 逻辑真值表</h4>
+    <table>
+      <thead><tr><th>AIN1</th><th>AIN2</th><th>PWMA 占空比</th><th>电机行为</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>0</td><td>0~100%</td><td class="ok">正转，速度由占空比决定</td></tr>
+        <tr><td>0</td><td>1</td><td>0~100%</td><td class="ok">反转，速度由占空比决定</td></tr>
+        <tr><td>0</td><td>0</td><td>—</td><td>滑行停止（自由减速）</td></tr>
+        <tr><td>1</td><td>1</td><td>—</td><td>刹车（能耗制动）</td></tr>
+      </tbody>
+    </table>
+    <p>这就是 <code>Motor_SetPWM()</code> 的硬件依据：<strong>符号决定方向脚的组合，绝对值决定占空比</strong>——所以负数绝不能直接写进 PWM 比较寄存器（坑 7）。</p>
+  </div>
+
+  <div class="card">
+    <h3>4.3 单位约定：计数 / 40ms（全文统一）</h3>
+    <div class="formula">
+      每圈计数 = 13线 × <span class="hi">4倍频</span>(TI12) × <span class="hi2">减速比30</span> = <span class="hi">1560</span> 计数/圈
+    </div>
+    <ul>
+      <li>输出轴 300 RPM ≈ 300 ÷ 60 × 1560 = 7800 计数/s，<strong>每 40ms ≈ 312 计数</strong> → 所以目标值取 ±150~±300 是合理量程；</li>
+      <li>PID 输出 ±100 恰好对应 PWM 比较值（ARR=99 → 100 档占空比），单位是「占空比百分比」；</li>
+      <li>控制周期 40ms（25Hz）：电机机械时间常数在百毫秒级，再快采样意义不大、还放大编码器量化噪声；再慢响应迟钝。TIM1 先产生 1ms 节拍，软件分频 40 拍执行一次 PID——保留分频结构方便以后改周期。</li>
+    </ul>
+    <div class="callout warn"><b>换电机必算</b>：编码器线数、倍频、减速比任一不同，同样转速对应的计数就完全不同。别人的参数不能直接抄（详见 08 章的「抄参数三确认」）。</div>
+  </div>
+</section>
+
+<!-- ============ 第5章 ============ -->
+<section class="chapter" id="ch5">
+  <div class="ch-head"><span class="ch-num">05</span><h2>CubeMX + Makefile 建工程</h2></div>
+  <p class="ch-sub">全程不需要 Keil IDE：CubeMX 出代码和 Makefile，VSCode / 命令行直接 make。</p>
+
+  <div class="card">
+    <h3>5.1 CubeMX 配置清单</h3>
+    <p>新建工程选 <strong>STM32F103C8Tx</strong>（LQFP48），然后按下表逐项配置：</p>
+    <table>
+      <thead><tr><th>外设 / 面板</th><th>配置</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>RCC</td><td>HSE → <b>Crystal/Ceramic Resonator</b></td><td>外部 8MHz 晶振</td></tr>
+        <tr><td>SYS</td><td>Debug → <b>Serial Wire</b>；Timebase Source 保持 <b>SysTick</b></td><td>HAL 时基留给 SysTick，TIM1 专管控制节拍</td></tr>
+        <tr><td>时钟树</td><td>HSE 8MHz → PLL ×9 → <b>SYSCLK 72MHz</b></td><td>APB1 分频 2 → 36MHz，但<b>定时器时钟自动 ×2 = 72MHz</b></td></tr>
+        <tr><td>TIM2 → Channel1</td><td><b>PWM Generation CH1</b>；PSC=<code>71</code>，ARR=<code>99</code>，Pulse=<code>0</code></td><td>72M÷72÷100 = <b>10 kHz</b>，占空比 100 档</td></tr>
+        <tr><td>TIM3 → Combined Channels</td><td><b>Encoder Mode on CH1 & CH2</b>；PSC=<code>0</code>，ARR=<code>65535</code>；Encoder Mode = <b>TI1 and TI2</b>；两路 IC Filter = <code>15</code></td><td>硬件四倍频计数；滤波拉满抗毛刺</td></tr>
+        <tr><td>TIM1 → Clock Source</td><td><b>Internal Clock</b>；PSC=<code>71</code>，ARR=<code>999</code></td><td>1ms 节拍；NVIC 页勾选 <b>TIM1 update interrupt</b></td></tr>
+        <tr><td>USART1</td><td>Mode → <b>Asynchronous</b>，115200 / 8N1</td><td>输出曲线给串口示波器 / VOFA+</td></tr>
+        <tr><td>PB12 / PB13</td><td><b>GPIO_Output</b>，Level 低，分别贴标签 <code>AIN1</code>、<code>AIN2</code></td><td>标签会生成 <code>AIN1_Pin</code> 等宏</td></tr>
+        <tr><td>Project Manager → Toolchain</td><td><b>Makefile</b></td><td>★ 关键一步：直接生成 GNU Make 工程</td></tr>
+      </tbody>
+    </table>
+    <div class="callout info"><b>PWM 频率怎么算</b>：f = 72MHz ÷ (PSC+1) ÷ (ARR+1)。本例 72÷72÷100 = 10kHz。想 20kHz 就 PSC=35、ARR=99；ARR+1 档位决定占空比分辨率，<b>ARR=99 让输出限幅 ±100 与占空比一一对应</b>，教学最直观。</div>
+  </div>
+
+  <div class="card">
+    <h3>5.2 生成的工程结构</h3>
+    <pre class="code-block"><span class="fname">PID_Motor/　← CubeMX Generate Code 之后的目录</span><code>PID_Motor/
+├─ Core/
+│  ├─ Inc/                     所有 .h（main.h、stm32f1xx_hal_conf.h、stm32f1xx_it.h …）
+│  ├─ Src/                     所有 .c（main.c、stm32f1xx_it.c、stm32f1xx_hal_msp.c …）
+│  └─ Startup/
+│     └─ startup_stm32f103xb.s 启动文件
+├─ Drivers/
+│  ├─ CMSIS/                   ARM 内核头文件
+│  └─ STM32F1xx_HAL_Driver/    HAL 库源码
+├─ Hardware/                   ★ 自建：放 Motor.c / Encoder.c / PID.c（自己 mkdir）
+├─ Makefile                    ★ GNU Make 构建
+├─ PID_Motor.ioc               CubeMX 工程定义（引脚/时钟/外设全在里面）
+└─ .mxproject</code></pre>
+    <div class="callout warn"><b>.ioc 必须像代码一样提交到 git</b>：丢了它就无法重新生成工程、无法改外设配置。</div>
+  </div>
+
+  <div class="card">
+    <h3>5.3 编译与烧录（纯命令行）</h3>
+    <pre class="code-block"><span class="fname">命令行 · 在工程根目录执行</span><code># 编译（产物在 build/ 下：PID_Motor.elf / .hex / .bin / .map）
+make -j8
+make clean
+
+# 烧录 —— 三选一
+# ① STM32CubeProgrammer（ST 官方 CLI）
+STM32_Programmer_CLI -c port=SWD -w build/PID_Motor.hex -v -rst
+# ② OpenOCD
+openocd -f interface/stlink.cfg -f target/stm32f1x.cfg -c "program build/PID_Motor.elf verify reset exit"
+# ③ st-flash（社区工具链）
+st-flash write build/PID_Motor.bin 0x08000000</code></pre>
+    <p><b>把自写的 Hardware 目录注册进 Makefile</b> —— 这是 Makefile 方式和 Keil 最大的差异：Keil 在 IDE 里点添加，Makefile 直接改文本，两处：</p>
+    <pre class="code-block"><span class="fname">Makefile · 两处追加</span><code><span class="tk-c"># ① 找到 C_SOURCES，在列表末尾追加（注意行尾续行符 \）</span>
+C_SOURCES = \
+...
+Core/Src/stm32f1xx_it.c \
+Core/Src/main.c \
+<span class="tk-k">Hardware/Motor.c</span> \
+<span class="tk-k">Hardware/Encoder.c</span> \
+<span class="tk-k">Hardware/PID.c</span>
+
+<span class="tk-c"># ② 找到 C_INCLUDES，追加头文件搜索路径</span>
+C_INCLUDES = \
+...
+<span class="tk-k">-IHardware</span>
+
+<span class="tk-c"># ③（可选但推荐）printf 想输出 %f 浮点：newlib-nano 默认裁掉了浮点格式化，</span>
+#    在链接选项 LDFLAGS 末尾加一行：
+<span class="tk-k">-u _printf_float</span></code></pre>
+    <div class="callout tip"><b>不想要 %f？</b>可以不加快浮点（省几 KB Flash），打印时把浮点乘 100 转成整数输出（<code>printf("%d",(int)(x*100))</code>）。工程化手册两种都演示过。</div>
+  </div>
+</section>
+
+<!-- ============ 第6章 ============ -->
+<section class="chapter" id="ch6">
+  <div class="ch-head"><span class="ch-num">06</span><h2>核心代码精讲</h2></div>
+  <p class="ch-sub">全部核心代码只有五个文件、两百来行。每一行都值得读——读完你就能徒手写出一个闭环。</p>
+
+  <div class="card">
+    <h3>6.1 PID.h / PID.c —— 算法核心（与硬件零耦合）</h3>
+    <p>设计要点：<strong>PID.c 不 include 任何 STM32 头文件</strong>。它不知道电机、不知道定时器，只认「误差进、输出出」。这份纯粹让它可以直接搬到任何单片机、甚至搬到 PC 上做仿真测试。</p>
+    <pre class="code-block"><span class="fname">Core/Inc/PID.h</span><code><span class="tk-p">#ifndef __PID_H</span>
+<span class="tk-p">#define __PID_H</span>
+
+<span class="tk-k">typedef struct</span> {
+    <span class="tk-k">float</span> Target;       <span class="tk-c">/* 目标值（主循环写） */</span>
+    <span class="tk-k">float</span> Actual;       <span class="tk-c">/* 实际值（中断里更新） */</span>
+    <span class="tk-k">float</span> Out;          <span class="tk-c">/* 输出值，限幅在 OutMin~OutMax */</span>
+
+    <span class="tk-k">float</span> Kp, Ki, Kd;   <span class="tk-c">/* 三个参数 */</span>
+
+    <span class="tk-k">float</span> Error0;       <span class="tk-c">/* 本次误差 e[k]   */</span>
+    <span class="tk-k">float</span> Error1;       <span class="tk-c">/* 上次误差 e[k-1] */</span>
+    <span class="tk-k">float</span> ErrorInt;     <span class="tk-c">/* 误差累加和 Σe   */</span>
+
+    <span class="tk-k">float</span> OutMax;       <span class="tk-c">/* 输出上限 +100 */</span>
+    <span class="tk-k">float</span> OutMin;       <span class="tk-c">/* 输出下限 -100 */</span>
+} PID_t;
+
+<span class="tk-k">void</span> <span class="tk-f">PID_Update</span>(PID_t *p);
+
+<span class="tk-p">#endif</span></code></pre>
+    <pre class="code-block"><span class="fname">Core/Src/PID.c　← 位置式 PID 全部算法就这一个函数</span><code><span class="tk-p">#include</span> <span class="tk-s">"PID.h"</span>      <span class="tk-c">/* 刻意不包含 stm32f1xx.h：算法与硬件解耦 */</span>
+
+<span class="tk-k">void</span> <span class="tk-f">PID_Update</span>(PID_t *p)
+{
+    <span class="tk-c">/* ① 取误差：先保存上拍，再算本拍 */</span>
+    p-&gt;Error1 = p-&gt;Error0;
+    p-&gt;Error0 = p-&gt;Target - p-&gt;Actual;
+
+    <span class="tk-c">/* ② 积分累加。Ki==0 时直接清零——调试期先把 Ki 拧到 0 时，</span>
+<span class="tk-c">       不会让积分攒出一个大数、等 Ki 一开就疯狂输出 */</span>
+    <span class="tk-k">if</span> (p-&gt;Ki != <span class="tk-n">0</span>)
+        p-&gt;ErrorInt += p-&gt;Error0;
+    <span class="tk-k">else</span>
+        p-&gt;ErrorInt = <span class="tk-n">0</span>;
+
+    <span class="tk-c">/* ③ 位置式 PID 三项求和 */</span>
+    p-&gt;Out = p-&gt;Kp * p-&gt;Error0
+           + p-&gt;Ki * p-&gt;ErrorInt
+           + p-&gt;Kd * (p-&gt;Error0 - p-&gt;Error1);
+
+    <span class="tk-c">/* ④ 输出限幅：±100 = 占空比百分比，负数交给 Motor_SetPWM 处理方向 */</span>
+    <span class="tk-k">if</span> (p-&gt;Out &gt; p-&gt;OutMax) p-&gt;Out = p-&gt;OutMax;
+    <span class="tk-k">if</span> (p-&gt;Out &lt; p-&gt;OutMin) p-&gt;Out = p-&gt;OutMin;
+}</code></pre>
+    <div class="callout tip"><b>为什么封装成结构体</b>：参数与状态不再散落成全局变量；以后想加第二个电机，只需 <code>PID_t pid_right;</code>，一行声明得到一个完整独立的控制器。</div>
+  </div>
+
+  <div class="card">
+    <h3>6.2 Motor.c —— 执行器（符号定方向，绝对值定占空比）</h3>
+    <pre class="code-block"><span class="fname">Hardware/Motor.c</span><code><span class="tk-p">#include</span> <span class="tk-s">"main.h"</span>   <span class="tk-c">/* htim2、AIN1_Pin、AIN2_Pin 都由 CubeMX 声明在 main.h */</span>
+
+<span class="tk-k">void</span> <span class="tk-f">Motor_SetPWM</span>(<span class="tk-k">int8_t</span> pwm)
+{
+    <span class="tk-c">/* 双向钳位放在最靠近硬件的一层：无论谁调用都安全 */</span>
+    <span class="tk-k">if</span> (pwm &gt;  <span class="tk-n">100</span>) pwm =  <span class="tk-n">100</span>;
+    <span class="tk-k">if</span> (pwm &lt; <span class="tk-k">-</span><span class="tk-n">100</span>) pwm = <span class="tk-k">-</span><span class="tk-n">100</span>;   <span class="tk-c">/* 先钳位再取负：防 int8_t 的 -(-128) 溢出（坑2） */</span>
+
+    <span class="tk-k">if</span> (pwm &gt;= <span class="tk-n">0</span>) {
+        <span class="tk-f">HAL_GPIO_WritePin</span>(AIN1_GPIO_Port, AIN1_Pin, GPIO_PIN_SET);    <span class="tk-c">/* 1 */</span>
+        <span class="tk-f">HAL_GPIO_WritePin</span>(AIN2_GPIO_Port, AIN2_Pin, GPIO_PIN_RESET);  <span class="tk-c">/* 0 → 正转 */</span>
+    } <span class="tk-k">else</span> {
+        <span class="tk-f">HAL_GPIO_WritePin</span>(AIN1_GPIO_Port, AIN1_Pin, GPIO_PIN_RESET);
+        <span class="tk-f">HAL_GPIO_WritePin</span>(AIN2_GPIO_Port, AIN2_Pin, GPIO_PIN_SET);    <span class="tk-c">/* → 反转 */</span>
+        pwm = -pwm;                    <span class="tk-c">/* CCR 只吃正数！负数会被隐式转成 65486（坑7） */</span>
+    }
+    <span class="tk-f">__HAL_TIM_SET_COMPARE</span>(&amp;htim2, TIM_CHANNEL_1, (uint16_t)pwm);
+}</code></pre>
+    <div class="callout info"><b>SPL → HAL 只有两处变化</b>：<code>GPIO_SetBits/ResetBits</code> → <code>HAL_GPIO_WritePin</code>；<code>TIM_SetCompare1</code> → <code>__HAL_TIM_SET_COMPARE</code>。GPIO/时钟初始化全部收进了 CubeMX 生成的 <code>MX_GPIO_Init / MX_TIM2_Init</code>，手写初始化代码不再需要。</div>
+  </div>
+
+  <div class="card">
+    <h3>6.3 Encoder.c —— 眼睛（读后即清，全工程只许一处调用）</h3>
+    <pre class="code-block"><span class="fname">Hardware/Encoder.c</span><code><span class="tk-p">#include</span> <span class="tk-s">"main.h"</span>
+
+<span class="tk-c">/* 必须先用 HAL_TIM_Encoder_Start(&amp;htim3, TIM_CHANNEL_ALL) 启动计数（见 main.c）。
+   读后即清：一个 40ms 周期内只允许调用一次——第二处调用会把上一处读成 0，
+   PID 会以为电机停转而满输出，导致飞车（坑1）。 */</span>
+<span class="tk-k">int16_t</span> <span class="tk-f">Encoder_Get</span>(<span class="tk-k">void</span>)
+{
+    <span class="tk-k">int16_t</span> temp = (<span class="tk-k">int16_t</span>)<span class="tk-f">__HAL_TIM_GET_COUNTER</span>(&amp;htim3);
+    <span class="tk-f">__HAL_TIM_SET_COUNTER</span>(&amp;htim3, <span class="tk-n">0</span>);
+    <span class="tk-k">return</span> temp;
+}</code></pre>
+    <ul>
+      <li><strong>必须有符号 <code>int16_t</code></strong>：反转时计数器从 0 往下走，寄存器里是 65535、65534……强转 <code>int16_t</code> 正好还原成 −1、−2。写成 <code>uint16_t</code>，一反转 PID 就以为「速度爆表」，输出反向打死——<strong>一反转就失控</strong>（坑 1 的另一半）。</li>
+      <li>四倍频计数由 TIM3 硬件完成，软件只是「读表 + 清零」，零 CPU 开销。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>6.4 main.c —— 组装：初始化顺序 + 主循环 + 中断回调</h3>
+    <pre class="code-block"><span class="fname">Core/Src/main.c（精简骨架，USER CODE 区域内）</span><code><span class="tk-p">#include</span> <span class="tk-s">"main.h"</span>
+<span class="tk-p">#include</span> <span class="tk-s">"stdio.h"</span>
+<span class="tk-p">#include</span> <span class="tk-s">"PID.h"</span>
+
+<span class="tk-c">/* 全局唯一 PID 实例：主循环写 Target/参数，中断读它算输出。
+   严谨做法给 Target 等加 volatile；教学阶段保持简单 */</span>
+PID_t pid = { .OutMax = <span class="tk-n">100.0f</span>, .OutMin = <span class="tk-k">-</span><span class="tk-n">100.0f</span> };
+
+<span class="tk-k">int</span> <span class="tk-f">main</span>(<span class="tk-k">void</span>)
+{
+    <span class="tk-f">HAL_Init</span>();
+    <span class="tk-f">SystemClock_Config</span>();
+    <span class="tk-f">MX_GPIO_Init</span>();
+    <span class="tk-f">MX_TIM1_Init</span>();       <span class="tk-c">/* 1ms 节拍  */</span>
+    <span class="tk-f">MX_TIM2_Init</span>();       <span class="tk-c">/* PWM 调速 */</span>
+    <span class="tk-f">MX_TIM3_Init</span>();       <span class="tk-c">/* 编码器   */</span>
+    <span class="tk-f">MX_USART1_UART_Init</span>();
+
+    <span class="tk-c">/* HAL 三连启动：初始化只是「配置」，Start 才是「上电」——</span>
+<span class="tk-c">       忘了任何一个，对应功能就是死的 */</span>
+    <span class="tk-f">HAL_TIM_PWM_Start</span>(&amp;htim2, TIM_CHANNEL_1);        <span class="tk-c">/* PWM 开始输出 */</span>
+    <span class="tk-f">HAL_TIM_Encoder_Start</span>(&amp;htim3, TIM_CHANNEL_ALL);  <span class="tk-c">/* 编码器开始计数 */</span>
+    <span class="tk-f">HAL_TIM_Base_Start_IT</span>(&amp;htim1);                    <span class="tk-c">/* 1ms 中断开始 */</span>
+
+    <span class="tk-c">/* 起始参数：先给一组温和值（08 章教你从 0 整定到这） */</span>
+    pid.Kp = <span class="tk-n">2.0f</span>;  pid.Ki = <span class="tk-n">0.5f</span>;  pid.Kd = <span class="tk-n">0.0f</span>;
+    pid.Target = <span class="tk-n">100.0f</span>;
+
+    <span class="tk-k">while</span> (<span class="tk-n">1</span>)
+    {
+        <span class="tk-c">/* 主循环只干轻活：打曲线给串口示波器 / VOFA+ 看闭环效果 */</span>
+        <span class="tk-f">printf</span>(<span class="tk-s">"%f,%f,%f\r\n"</span>, pid.Target, pid.Actual, pid.Out);
+        <span class="tk-f">HAL_Delay</span>(<span class="tk-n">50</span>);
+    }
+}
+
+<span class="tk-c">/* printf 重定向到 USART1（GCC/newlib 用 _write） */</span>
+<span class="tk-k">int</span> <span class="tk-f">_write</span>(<span class="tk-k">int</span> fd, <span class="tk-k">char</span> *ptr, <span class="tk-k">int</span> len)
+{
+    <span class="tk-f">HAL_UART_Transmit</span>(&amp;huart1, (uint8_t *)ptr, len, <span class="tk-n">100</span>);
+    <span class="tk-k">return</span> len;
+}
+
+<span class="tk-c">/* 控制核心：1ms 中断 × 40 分频 = 40ms 一拍闭环 */</span>
+<span class="tk-k">void</span> <span class="tk-f">HAL_TIM_PeriodElapsedCallback</span>(TIM_HandleTypeDef *htim)
+{
+    <span class="tk-k">if</span> (htim-&gt;Instance != TIM1) <span class="tk-k">return</span>;   <span class="tk-c">/* HAL 的 update 回调是所有定时器共用的 */</span>
+
+    <span class="tk-k">static</span> uint16_t count = <span class="tk-n">0</span>;
+    <span class="tk-k">if</span> (++count &gt;= <span class="tk-n">40</span>)
+    {
+        count = <span class="tk-n">0</span>;
+
+        pid.Actual = <span class="tk-f">Encoder_Get</span>();          <span class="tk-c">/* 读速度（计数/40ms） */</span>
+        <span class="tk-f">PID_Update</span>(&amp;pid);                  <span class="tk-c">/* 位置式 PID 计算      */</span>
+        <span class="tk-f">Motor_SetPWM</span>((<span class="tk-k">int8_t</span>)pid.Out);     <span class="tk-c">/* 输出到电机           */</span>
+    }
+}</code></pre>
+    <div class="callout warn"><b>中断里只做「快活」</b>：读寄存器、乘加、写寄存器，微秒级。OLED 刷新、printf 这类毫秒级的活儿留给主循环——塞进中断里，1ms 节拍直接被拖爆，整个闭环周期全部失真（坑 3）。</div>
+    <div class="callout info"><b>stm32f1xx_it.c 不用动</b>：CubeMX 已生成 <code>TIM1_UP_IRQHandler</code> 并在内部转调 <code>HAL_TIM_IRQHandler</code>，最终落到你写的 <code>HAL_TIM_PeriodElapsedCallback</code>。清中断标志位也由 HAL 自动完成——SPL 时代「忘清标志」的坑 9 在 HAL 下天然免疫。</div>
+  </div>
+
+  <div class="card">
+    <h3>6.5 换成增量式？只改中断里三行</h3>
+    <p>结构体加一个 <code>Error2</code>，PID_Update 换成增量式版本：</p>
+    <pre class="code-block"><span class="fname">PID.c · 增量式版本的核心差异</span><code><span class="tk-c">/* Error2 = e[k-2]，结构体里再加一个 float */</span>
+p-&gt;Error2 = p-&gt;Error1;
+p-&gt;Error1 = p-&gt;Error0;
+p-&gt;Error0 = p-&gt;Target - p-&gt;Actual;
+
+<span class="tk-c">/* 增量式：算的是「这一拍输出变化多少」，累加到 Out */</span>
+p-&gt;Out += p-&gt;Kp * (p-&gt;Error0 - p-&gt;Error1)
+        + p-&gt;Ki *  p-&gt;Error0
+        + p-&gt;Kd * (p-&gt;Error0 - <span class="tk-n">2</span>*p-&gt;Error1 + p-&gt;Error2);
+
+<span class="tk-c">/* 限幅照旧钳在 Out 上 */</span></code></pre>
+    <p>注意增量式没有 <code>ErrorInt</code>，「Ki==0 时清积分」的调试技巧随之消失——它是位置式的产物。两种写法在单电机定速上性能等价，选顺眼的那个。</p>
+  </div>
+</section>
+
+<!-- ============ 第7章 ============ -->
+<section class="chapter" id="ch7">
+  <div class="ch-head"><span class="ch-num">07</span><h2>在线仿真实验室</h2></div>
+  <p class="ch-sub">这台「假电机」和第 06 章代码同一套离散 PID（40ms 一拍、输出 ±100、编码器量化成整数）。拉参数的手感和真机一致。</p>
+
+  <div class="sim-shell">
+    <div class="sim-top">
+      <h3>单电机闭环仿真台</h3>
+      <div class="spacer"></div>
+      <button class="sim-btn primary" id="btnRun">暂停</button>
+      <button class="sim-btn" id="btnReset">重置</button>
+      <button class="sim-btn danger" id="btnLoad" title="按住 = 用手指捏住轮子">按住扰动（捏轮子）</button>
+      <label class="sim-btn" style="display:inline-flex;align-items:center;gap:7px"><input type="checkbox" id="chkNoise" checked> 编码器量化噪声</label>
+    </div>
+    <div class="sim-canvas-box"><canvas id="simCanvas"></canvas></div>
+    <div class="sim-legend">
+      <span><i style="color:#38d6c4"></i>目标 Target</span>
+      <span><i style="color:#ffb257"></i>实际转速 Actual（计数/40ms）</span>
+      <span><i style="color:#8f7bf0"></i>PID 输出 Out（×3 绘制，满输出=满速线）</span>
+    </div>
+    <div class="sim-controls">
+      <div class="sim-ctl"><label>Kp 比例 <output id="valKp">2.0</output></label><input type="range" id="sldKp" min="0" max="10" step="0.1" value="2"></div>
+      <div class="sim-ctl"><label>Ki 积分 <output id="valKi">0.5</output></label><input type="range" id="sldKi" min="0" max="20" step="0.1" value="0.5"></div>
+      <div class="sim-ctl"><label>Kd 微分 <output id="valKd">0.0</output></label><input type="range" id="sldKd" min="0" max="1" step="0.01" value="0"></div>
+      <div class="sim-ctl"><label>目标速度 <output id="valTarget">100</output></label><input type="range" id="sldTarget" min="-300" max="300" step="10" value="100"></div>
+    </div>
+    <div class="sim-presets">
+      <button class="sim-btn" data-p="2,0,0">纯 P（看稳态误差）</button>
+      <button class="sim-btn" data-p="2,0.5,0">PI（误差归零）</button>
+      <button class="sim-btn" data-p="2,0.5,0.15">PID（加阻尼）</button>
+      <button class="sim-btn" data-p="8,0,0">Kp 太大（振荡）</button>
+      <button class="sim-btn" data-p="2,20,0">Ki 太大（积分饱和）</button>
+    </div>
+    <div class="sim-readout">
+      <div><small>TARGET</small><b id="rTarget">100</b></div>
+      <div><small>ACTUAL</small><b id="rActual">0</b></div>
+      <div><small>ERROR</small><b id="rError">100</b></div>
+      <div><small>OUT</small><b id="rOut">0</b></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:18px">
+    <h3>仿真台上的四个实验（和第 02 章一一对应）</h3>
+    <table>
+      <thead><tr><th>实验</th><th>操作</th><th>你应该看到</th></tr></thead>
+      <tbody>
+        <tr><td>① 纯 P 的宿命</td><td>点「纯 P」预设</td><td>转速停在 ~85，永远差 15 到不了 100 —— 稳态误差</td></tr>
+        <tr><td>② I 消灭误差</td><td>点「PI」预设</td><td>越过目标一下后稳稳落在 100 —— ErrorInt 的存量在供油</td></tr>
+        <tr><td>③ 抗扰</td><td>稳态后<b>按住</b>「捏轮子」再松开</td><td>转速跌下去又自己爬回来 —— 闭环的意义</td></tr>
+        <tr><td>④ 病态参数</td><td>点「Kp 太大」/「Ki 太大」</td><td>等幅振荡 / 上蹿下跳 —— 08 章教你为什么和怎么救</td></tr>
+      </tbody>
+    </table>
+    <p style="font-size:14px;color:var(--ink-soft)">模型说明：一阶电机 <code>v += (Out×3 − v)/0.3 × 0.04</code>，输出限幅 ±100，测量值按编码器四舍五入成整数（可关）。它没有齿隙和电压跌落——仿真最优 ≠ 真机最优。</p>
+  </div>
+</section>
+
+<!-- ============ 第8章 ============ -->
+<section class="chapter" id="ch8">
+  <div class="ch-head"><span class="ch-num">08</span><h2>参数整定实战</h2></div>
+  <p class="ch-sub">整定没有玄学，只有纪律。先记住四句话，再走五步。</p>
+
+  <div class="kv-strip">
+    <div class="kv"><b>先 P 后 I 最后 D</b><span>顺序乱了就不知道是谁的功劳</span></div>
+    <div class="kv"><b>一次只改一个</b><span>同时改两个 = 白调</span></div>
+    <div class="kv"><b>每改必记</b><span>凭感觉调参 = 白调</span></div>
+    <div class="kv"><b>宁慢勿振</b><span>振荡烧电机、撞机构</span></div>
+  </div>
+
+  <div class="card">
+    <h3>8.1 五步试凑法</h3>
+    <h4>第 1 步 · I、D 归零，只留 P</h4>
+    <p><code>pid.Kp=1; pid.Ki=0; pid.Kd=0;</code> 上电看现象：<strong>速度爬到某个值就停住，离目标很远</strong>。这就是 2.2 节推导过的纯 P 稳态误差——<strong>正常的、必然的</strong>，说明你的闭环已经在工作了。</p>
+    <h4>第 2 步 · 加大 Kp，直到「快要振荡」</h4>
+    <table>
+      <thead><tr><th>现象</th><th>判断</th><th>动作</th></tr></thead>
+      <tbody>
+        <tr><td>速度慢慢爬，离目标很远</td><td>Kp 太小</td><td>每次 +50%（1→1.5→2.2→3.3…）继续加</td></tr>
+        <tr><td>速度快速上去稳住（有稳差）</td><td class="ok">Kp 合适</td><td>记下值，进第 3 步</td></tr>
+        <tr><td>冲过目标再回落，来回摆</td><td>Kp 偏大</td><td>退回上一档</td></tr>
+        <tr><td>嗡嗡响、Actual 乱跳</td><td class="no">Kp 太大已振荡</td><td><b>立刻退回一半</b></td></tr>
+      </tbody>
+    </table>
+    <p>建议停在「刚好不振荡」的 <strong>60%~70%</strong>——加负载、掉电压后系统会更难控，留余量。</p>
+    <h4>第 3 步 · 加 Ki，消灭稳态误差</h4>
+    <p>从 <code>Ki = Kp/4</code> 起步，翻倍往上加。<strong>Ki 只要加到稳态误差归零就够了，再大只会变坏</strong>：</p>
+    <table>
+      <thead><tr><th>Ki（Kp=4 固定的实测）</th><th>稳态误差</th><th>超调</th><th>结论</th></tr></thead>
+      <tbody>
+        <tr><td>0</td><td>8.64</td><td>0%</td><td>纯 P，误差大</td></tr>
+        <tr><td>16</td><td>0.43</td><td>0%</td><td>误差基本消掉</td></tr>
+        <tr><td><b>40</b></td><td><b>0.00</b></td><td><b>0%</b></td><td class="ok">最佳</td></tr>
+        <tr><td>90</td><td>0.10</td><td class="no">11.3%</td><td>开始变坏</td></tr>
+        <tr><td>250</td><td>0.17</td><td class="no">20%</td><td class="no">振荡，调节时间反而更长</td></tr>
+      </tbody>
+    </table>
+    <h4>第 4 步 · 加 Kd（可选，而且窗口很窄）</h4>
+    <p>同一个系统上扫 Kd 的实测（Kp=4、Ki=16 固定）：</p>
+    <table>
+      <thead><tr><th>Kd</th><th>上升</th><th>超调</th><th>调节时间</th><th>IAE（越小越好）</th></tr></thead>
+      <tbody>
+        <tr><td>0</td><td>0.35s</td><td>0%</td><td>0.54s</td><td>3.89</td></tr>
+        <tr><td><b>0.1 ~ 0.2</b></td><td><b>0.27s</b></td><td>0.5%</td><td><b>0.37s</b></td><td><b>3.60</b></td></tr>
+        <tr><td>0.4</td><td>0.33s</td><td class="no">5.5%</td><td>0.83s</td><td>5.02</td></tr>
+        <tr><td>0.8</td><td>0.51s</td><td class="no">9.3%</td><td>2.51s</td><td class="no">12.86</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn"><b>和教科书说法不一样、但对你更重要</b>：编码器 1 个计数 = 满速的 1/60，微分项拿「两个计数的差 ÷ 0.04s」来算，抖一格就是一个巨大尖峰——<strong>Kd 分不清真实加速和编码器抖动</strong>。低分辨率编码器上 Kd 有效窗口只有 0.05~0.2。<strong>这类硬件上 PI 往往比 PID 更实用</strong>；加了 Kd 反而变糟不是你调错，是分辨率不够——去开 09 章的微分低通滤波，或干脆 Kd=0。</div>
+    <h4>第 5 步 · 微调 + 记录</h4>
+    <p>每次改动记下「参数 → 现象」，最后定稿参数写回 <code>main.c</code>。想更进一步可以玩 Ziegler-Nichols 继电反馈自整定（详见《PID 教学手册》第 7.3 节）——它的结果是<strong>偏激进的起点</strong>，嫌冲就 Kp、Ki 同乘 0.6~0.8。</p>
+  </div>
+
+  <div class="card">
+    <h3>8.2 整定速查表</h3>
+    <table>
+      <thead><tr><th>你想要</th><th>改什么</th><th>代价</th></tr></thead>
+      <tbody>
+        <tr><td>响应更快</td><td>↑ Kp</td><td>超调、振荡</td></tr>
+        <tr><td>消掉稳态误差</td><td>↑ Ki</td><td>超调、积分饱和</td></tr>
+        <tr><td>减少超调</td><td>↑ Kd（小范围）或 ↓ Kp</td><td>噪声敏感</td></tr>
+        <tr><td>消除稳态抖动</td><td>开死区 / 微分滤波（09 章）</td><td>一点点稳态精度</td></tr>
+        <tr><td>目标切换更干脆</td><td>开抗饱和（09 章，<b>必做</b>）</td><td>无</td></tr>
+        <tr><td>起步不冲</td><td>↓ Ki + 抗饱和 / 积分分离</td><td>前期稍慢</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3>8.3 抄参数之前必须确认的三件事</h3>
+    <table>
+      <thead><tr><th>#</th><th>要确认</th><th>为什么</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><b>Ki 是吸收式还是标准式</b></td><td>吸收式（Σe 直接累加）和标准式（Ki·e·T）差一个 T</td></tr>
+        <tr><td>2</td><td><b>采样周期 T 是多少</b></td><td>40ms 和 10ms 的系统，同一个 Ki 效果差 4 倍</td></tr>
+        <tr><td>3</td><td><b>单位是什么</b></td><td>计数/40ms？转/分？每圈计数不同（13×4×30=1560 vs 别家的 408）</td></tr>
+      </tbody>
+    </table>
+    <p>三条任一不一致，参数就不能直接搬。换算只适合「给个大概起点」——<strong>最稳妥的做法是重新整定一遍</strong>。</p>
+  </div>
+</section>
+
+<!-- ============ 第9章 ============ -->
+<section class="chapter" id="ch9">
+  <div class="ch-head"><span class="ch-num">09</span><h2>工程保护七件武器</h2></div>
+  <p class="ch-sub">调好参数只是「能跑」；下面这些保护让它在负载、噪声、目标突变下「能用」。每一件治一种病。</p>
+
+  <div class="card">
+    <h3>9.1 七件武器总览</h3>
+    <table>
+      <thead><tr><th>武器</th><th>治什么病</th><th>一句话实现</th></tr></thead>
+      <tbody>
+        <tr><td>输出限幅</td><td>输出超物理极限</td><td>钳在 ±100（第 06 章代码已内置，level 0 就该有）</td></tr>
+        <tr><td><b>积分限幅 / 抗饱和</b></td><td class="no">积分饱和：目标突变时积分攒爆，超调巨大</td><td>累加后立刻钳住 ErrorInt</td></tr>
+        <tr><td>积分分离</td><td class="no">启动过冲：大误差阶段积分猛灌</td><td>|e| &gt; 阈值时本轮不算积分</td></tr>
+        <tr><td>变速积分</td><td>积分分离太粗暴</td><td>误差越大积分权重越小（线性过渡）</td></tr>
+        <tr><td>微分先行</td><td class="no">目标突变打在 D 项上，输出尖峰</td><td>D 只对测量值求差，不对误差</td></tr>
+        <tr><td>不完全微分</td><td class="no">微分放大编码器噪声</td><td>D 项过一阶低通滤波</td></tr>
+        <tr><td>输入死区 / 输出偏移</td><td>稳态小幅抖动 / 执行器死区</td><td>误差小于阈值视为 0 / 输出加固定偏置</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3>9.2 最必做的一件：积分限幅 + 抗饱和</h3>
+    <p>目标从 0 突切到 300 时，前几拍误差都是 300，<code>ErrorInt</code> 每拍狂涨——等转速终于到位，积分存量早已爆表，输出被顶在限幅上久久不放，这就是<strong>积分饱和（windup）</strong>，表现为巨大超调。治法：累加后立刻钳住。</p>
+    <pre class="code-block"><span class="fname">PID.c · 在积分累加后追加</span><code><span class="tk-c">/* 结构体里加两个成员：float IntMax; */</span>
+<span class="tk-k">if</span> (p-&gt;ErrorInt &gt;  p-&gt;IntMax) p-&gt;ErrorInt =  p-&gt;IntMax;
+<span class="tk-k">if</span> (p-&gt;ErrorInt &lt; -p-&gt;IntMax) p-&gt;ErrorInt = -p-&gt;IntMax;</code></pre>
+    <div class="callout danger"><b>一个真实的 bug：抗饱和必须判断方向</b>。粗糙写法是「只要输出撞了限幅就不让积分继续攒」——但如果输出顶在 <b>正</b> 限幅而误差为<b>负</b>，积分本来正在往回拉，你却把它冻住了，系统反而回不来。正确姿势是按方向放行：输出饱和且误差同向时停止累加，反向照常。<b>在真机上这一个细节就是「调得动」和「调不动」的分水岭。</b></div>
+    <div class="callout tip"><b>积分分离的阈值别拍脑袋</b>：阈值设得比「满输出能到达的最大速度」还大，误差永远不进分离区，等于白开；设得太小，加速段积分全被禁掉，起步反而变肉。选「满输出可达速度」的 60% 左右，再用仿真验证。</div>
+  </div>
+
+  <div class="card">
+    <h3>9.3 噪声三件套的取舍</h3>
+    <p><strong>微分低通滤波</strong>：D 项先过一阶低通（<code>Dout = a×新值 + (1−a)×旧值</code>），a 越小平滑越强、滞后越大，一般取 0.3~0.5。它直接放宽了 Kd 的有效窗口。<br>
+    <strong>输入死区</strong>：稳态时编码器 ±1 计数的抖动让输出不停微调，死区让 |e|≤1 时视为 0，电机「坐得住」，代价是放弃 ±1 的极致精度。<br>
+    <strong>微分先行</strong>：D 不再对误差（含目标突变）求差，改对测量值求差——目标切换时输出不再被 Kd×ΔTarget 打出尖峰。</p>
+    <p>这七件的完整逐行讲解、原版注释和 PC 仿真实测对比，见《PID 教学手册》第 4 章（套件 06~11 课）与第 8 章。</p>
+  </div>
+</section>
+
+<!-- ============ 第10章 ============ -->
+<section class="chapter" id="ch10">
+  <div class="ch-head"><span class="ch-num">10</span><h2>新手踩坑集</h2></div>
+  <p class="ch-sub">六个真实发生过的坑。现象 → 根因 → 修法。出问题时先来这里对号入座。</p>
+
+  <div class="pit">
+    <h4>坑 ① 一反转就失控 / 满输出飞车</h4>
+    <dl>
+      <dt>现象</dt><dd>电机一反转输出就打死；或者电机莫名满速狂转。</dd>
+      <dt>根因</dt><dd><code>Encoder_Get()</code> 写成 <code>uint16_t</code>：反转时寄存器是 65535、65534…被读成巨大正数，PID 以为速度爆表；以及它「读后即清」，若在两处调用（比如主循环还拿来显示），第二处读到 0，PID 以为电机停转而满输出。</dd>
+      <dt>修法</dt><dd>返回 <code>int16_t</code>；<b>全工程只在控制中断里调用一次</b>，显示用的值从 pid.Actual 拿。</dd>
+    </dl>
+  </div>
+  <div class="pit">
+    <h4>坑 ② int8_t 存速度 / 参数，到 128 变 −128</h4>
+    <dl>
+      <dt>现象</dt><dd>OLED/串口上冒出一个莫名其妙的负数。</dd>
+      <dt>根因</dt><dd><code>int8_t</code> 范围只有 −128~127；更隐蔽的是 <code>-(-128)</code> 在 8 位里仍是 −128。</dd>
+      <dt>修法</dt><dd>中间变量用 <code>int16_t/float</code>；钳位必须在转 <code>int8_t</code> 之前做完（Motor_SetPWM 里已示范「先钳位再取负」）。</dd>
+    </dl>
+  </div>
+  <div class="pit">
+    <h4>坑 ③ 把负数写进 PWM 比较寄存器</h4>
+    <dl>
+      <dt>现象</dt><dd>要求反转，结果满速正转（或满速反转）。</dd>
+      <dt>根因</dt><dd><code>__HAL_TIM_SET_COMPARE</code> 参数是 <code>uint16_t</code>，<code>-50</code> 隐式转换成 65486，占空比直接满格。</dd>
+      <dt>修法</dt><dd>符号决定方向脚、绝对值才进 CCR（Motor_SetPWM 的写法），负数永远不碰寄存器。</dd>
+    </dl>
+  </div>
+  <div class="pit">
+    <h4>坑 ④ 中断里做慢活，控制周期被拖爆</h4>
+    <dl>
+      <dt>现象</dt><dd>加了 OLED 显示后控制明显变肉、节奏不稳。</dd>
+      <dt>根因</dt><dd>OLED 刷一屏几毫秒、printf 更慢——塞进 1ms 中断，节拍全乱。</dd>
+      <dt>修法</dt><dd>中断只做「读测量 → PID → 写输出」三件微秒级的事；显示、打印、按键全留主循环。</dd>
+    </dl>
+  </div>
+  <div class="pit">
+    <h4>坑 ⑤ 改了采样周期，忘了参数还绑着旧周期</h4>
+    <dl>
+      <dt>现象</dt><dd>把分频 40 改成 10（40ms→10ms）后，同样的 Ki 行为完全不同，甚至振荡。</dd>
+      <dt>根因</dt><dd>本文公式把采样周期吸收进了 Ki/Kd，参数与周期是绑死的。</dd>
+      <dt>修法</dt><dd>改周期 = 换系统，<b>重新整定</b>。这也正是 8.3 节「抄参数三确认」的来源。</dd>
+    </dl>
+  </div>
+  <div class="pit">
+    <h4>坑 ⑥ 编码器/方向没反应，先查「Start 三连」</h4>
+    <dl>
+      <dt>现象</dt><dd>计数器永远是 0，或 PWM 死活没有输出。</dd>
+      <dt>根因</dt><dd>HAL 里 <code>MX_TIMx_Init</code> 只配置不启动——PWM/编码器/中断各有各的 Start 函数。</dd>
+      <dt>修法</dt><dd>检查 <code>HAL_TIM_PWM_Start</code>、<code>HAL_TIM_Encoder_Start</code>、<code>HAL_TIM_Base_Start_IT</code> 是否都在 main 里调用了（6.4 节的三连）。</dd>
+    </dl>
+  </div>
+</section>
+
+<!-- ============ 附录 ============ -->
+<section class="chapter" id="appendix">
+  <div class="ch-head"><span class="ch-num">附录</span><h2>速查表与下一步</h2></div>
+  <p class="ch-sub">把你手里 SPL 版的知识无痛映射到 HAL，以及这份学完之后的路。</p>
+
+  <div class="card">
+    <h3>A. SPL ↔ HAL API 对照表</h3>
+    <table>
+      <thead><tr><th>你熟知的 SPL 写法</th><th>HAL / CubeMX 对应</th><th>备注</th></tr></thead>
+      <tbody>
+        <tr><td><code>RCC_APB1/2PeriphClockCmd</code></td><td>CubeMX 自动生成（MSP 文件里）</td><td>不再手写，坑 8「忘开时钟」在 CubeMX 下基本绝迹</td></tr>
+        <tr><td><code>GPIO_Init / GPIO_SetBits / GPIO_ResetBits</code></td><td><code>MX_GPIO_Init</code> / <code>HAL_GPIO_WritePin</code></td><td>引脚标签生成 <code>AIN1_Pin/AIN1_GPIO_Port</code></td></tr>
+        <tr><td><code>TIM_TimeBaseInit</code></td><td><code>MX_TIMx_Init</code>（PSC/ARR 在 CubeMX 里填）</td><td>时基参数进 .ioc，改配置不碰代码</td></tr>
+        <tr><td><code>TIM_OCInit + TIM_SetCompare1</code></td><td><code>MX_TIM2_Init</code> + <code>__HAL_TIM_SET_COMPARE</code></td><td>运行期改占空比用宏，最快</td></tr>
+        <tr><td><code>TIM_Cmd(TIMx, ENABLE)</code></td><td><code>HAL_TIM_Base_Start</code> / <code>_Start_IT</code> / <code>HAL_TIM_PWM_Start</code> / <code>HAL_TIM_Encoder_Start</code></td><td>★ HAL 必须显式 Start，最容易忘</td></tr>
+        <tr><td><code>TIM_EncoderInterfaceConfig</code></td><td>CubeMX TIM3 Encoder Mode + <code>HAL_TIM_Encoder_Start</code></td><td>TI1 and TI2 = 四倍频</td></tr>
+        <tr><td><code>TIM_GetCounter / TIM_SetCounter</code></td><td><code>__HAL_TIM_GET_COUNTER / __HAL_TIM_SET_COUNTER</code></td><td>读后即清的约定不变</td></tr>
+        <tr><td><code>TIM_GetITStatus + TIM_ClearITPendingBit</code></td><td><code>HAL_TIM_PeriodElapsedCallback</code></td><td>HAL 自动清标志，坑 9 免疫</td></tr>
+        <tr><td><code>NVIC_Init</code></td><td>CubeMX NVIC 页勾选，生成 <code>HAL_NVIC_SetPriority</code></td><td>抢占 2 / 子 1 起步够用</td></tr>
+        <tr><td><code>Delay_ms</code>（自写）</td><td><code>HAL_Delay</code></td><td>HAL 时基默认 SysTick</td></tr>
+        <tr><td><code>Serial_Printf</code>（自写重定向）</td><td><code>_write()</code> + Makefile 加 <code>-u _printf_float</code></td><td>5.3 节</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3>B. 数字速查</h3>
+    <div class="kv-strip">
+      <div class="kv"><b>PWM 10kHz</b><span>72M ÷ (PSC71+1) ÷ (ARR99+1)；±100 ↔ 占空比百分比</span></div>
+      <div class="kv"><b>节拍 1ms</b><span>TIM1：72M ÷ 72 ÷ 1000；×40 分频 = 控制周期 40ms</span></div>
+      <div class="kv"><b>1560 计数/圈</b><span>13 线 × 4 倍频 × 减速比 30；300RPM ≈ 312 计数/40ms</span></div>
+      <div class="kv"><b>曲线观察</b><span>printf 出 Tar/Act/Out，用串口示波器或 VOFA+ 画图</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>C. 这份学完之后</h3>
+    <ul>
+      <li><strong>给系统上保护</strong>：把 09 章的积分限幅（含方向判断的抗饱和）加进 PID.c，用仿真台对比目标 0→300 突切的超调差异；</li>
+      <li><strong>做定位置控制</strong>：编码器计数累加成位置量（<code>Location += Actual</code>），同一套 PID 把被控量从速度换成位置——结构一行不用改，只换单位语义；</li>
+      <li><strong>第二台电机 → 串级</strong>：复制 <code>PID_t pid2</code> 就是双电机；速度环套位置环就是串级 PID（整定顺序：先内环后外环）；</li>
+      <li><strong>回到源码层</strong>：本文档的姊妹篇 <em>PID算法实验室-单文件版.html</em>（同目录）把江协 PID 全套 17 课源码逐行拆解，包括倒立摆与双环串级的完整实现；</li>
+      <li><strong>深入工程化</strong>：《PID 教学手册》（STM32F1 仓库根目录）覆盖全部七种优化的实测数据、Z-N 自整定与网格寻优。</li>
+    </ul>
+  </div>
+</section>
+
+<div class="finish-note">
+  <b>收尾检查清单</b> —— 上板前过一遍：<br>
+  ① .ioc 里 Toolchain 确认是 Makefile，编译无警告；② main 里 PWM / Encoder / Base_IT 三个 Start 都在；
+  ③ <code>Encoder_Get</code> 全工程只一处调用、返回 int16_t；④ PID 输出 ±100 限幅在位；
+  ⑤ 第一次闭环前先把轮子架空；⑥ 电源限流、手放开关上。祝你的电机稳稳转在目标线上。
+</div>
+
+<footer>
+  PID 学习文档 · 单电机闭环控制｜F103C8T6 + HAL + CubeMX + Makefile｜与《PID算法实验室-单文件版.html》《PID教学手册》配套使用
+</footer>
+
+</div><!-- /wrap -->
+</main>
+
+<script>
+/* ---------- 阅读进度 + 侧栏高亮 ---------- */
+(function () {
+  var bar = document.getElementById('progressBar');
+  var links = Array.prototype.slice.call(document.querySelectorAll('#sideNav .nav-link'));
+  var sections = links.map(function (a) { return document.querySelector(a.getAttribute('href')); });
+  function onScroll() {
+    var h = document.documentElement;
+    var max = h.scrollHeight - h.clientHeight;
+    bar.style.width = (max > 0 ? (h.scrollTop / max) * 100 : 0) + '%';
+    var y = h.scrollTop + 120, cur = -1;
+    sections.forEach(function (s, i) { if (s && s.offsetTop <= y) cur = i; });
+    links.forEach(function (a, i) { a.classList.toggle('active', i === cur); });
+  }
+  document.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+})();
+
+/* ---------- 代码着色：代码块在源码里已手工高亮（tk-* span），此处无需再处理 ---------- */
+
+/* ---------- 单电机闭环仿真台 ---------- */
+(function () {
+  var DT = 0.04, TAU = 0.3, KM = 3.0, LOAD = -90, WINDOW = 300;
+  var s = { kp: 2, ki: 0.5, kd: 0, target: 100, v: 0, e1: 0, integ: 0, out: 0,
+            running: true, load: false, noise: true, hist: [], acc: 0 };
+  var cv = document.getElementById('simCanvas'), ctx = cv.getContext('2d');
+  var $ = function (id) { return document.getElementById(id); };
+
+  function bind(id, out, key, fx) {
+    $(id).addEventListener('input', function () {
+      s[key] = parseFloat(this.value);
+      $(out).textContent = fx ? fx(s[key]) : this.value;
+    });
+  }
+  bind('sldKp', 'valKp', 'kp');
+  bind('sldKi', 'valKi', 'ki');
+  bind('sldKd', 'valKd', 'kd');
+  bind('sldTarget', 'valTarget', 'target');
+
+  $('btnRun').addEventListener('click', function () {
+    s.running = !s.running;
+    this.textContent = s.running ? '暂停' : '继续';
+  });
+  $('btnReset').addEventListener('click', reset);
+  var lb = $('btnLoad');
+  ['pointerdown'].forEach(function (ev) { lb.addEventListener(ev, function (e) { e.preventDefault(); s.load = true; }); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { lb.addEventListener(ev, function () { s.load = false; }); });
+  $('chkNoise').addEventListener('change', function () { s.noise = this.checked; });
+
+  document.querySelectorAll('.sim-presets [data-p]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var p = this.dataset.p.split(',').map(parseFloat);
+      s.kp = p[0]; s.ki = p[1]; s.kd = p[2];
+      $('sldKp').value = s.kp; $('valKp').textContent = s.kp;
+      $('sldKi').value = s.ki; $('valKi').textContent = s.ki;
+      $('sldKd').value = s.kd; $('valKd').textContent = s.kd;
+      reset();
+    });
+  });
+
+  function reset() {
+    s.v = 0; s.e1 = 0; s.integ = 0; s.out = 0; s.hist = [];
+    if (!s.running) { s.running = true; $('btnRun').textContent = '暂停'; }
+  }
+
+  function step() {
+    var meas = s.noise ? Math.round(s.v) : s.v;
+    var e = s.target - meas;
+    s.integ += e;                                 /* 与 PID.c 相同：吸收式积分 */
+    var out = s.kp * e + s.ki * s.integ + s.kd * (e - s.e1);
+    if (out > 100) out = 100;
+    if (out < -100) out = -100;
+    s.e1 = e;
+    s.out = out;
+    var load = s.load ? LOAD : 0;
+    s.v += ((out * KM + load - s.v) / TAU) * DT;  /* 一阶电机模型 */
+    s.hist.push({ t: s.target, v: s.v, o: s.out });
+    if (s.hist.length > WINDOW) s.hist.shift();
+  }
+
+  function draw() {
+    var w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    var y0 = h / 2, yMax = 320, px = y0 / yMax;
+    /* 网格 */
+    ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1;
+    ctx.font = '10px Consolas,monospace'; ctx.fillStyle = 'rgba(255,255,255,.35)';
+    [-300, -200, -100, 0, 100, 200, 300].forEach(function (g) {
+      var y = y0 - g * px;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      if (g !== 0) ctx.fillText(String(g), 4, y - 3);
+    });
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.fillText('计数/40ms', 6, 14);
+    /* 时间标尺：窗口 300 拍 = 12s */
+    ctx.strokeStyle = 'rgba(255,255,255,.12)';
+    for (var t = 2; t <= 10; t += 2) {
+      var x = w * (1 - t / (WINDOW * DT));
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      ctx.fillText('-' + t + 's', x + 3, h - 6);
+    }
+    var n = s.hist.length, xw = w / WINDOW;
+    function plot(get, color, width) {
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
+      for (var i = 0; i < n; i++) {
+        var x = w - (n - i) * xw, y = y0 - get(s.hist[i]) * px;
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    /* 目标虚线 */
+    ctx.setLineDash([6, 5]);
+    plot(function (p) { return p.t; }, '#38d6c4', 2);
+    ctx.setLineDash([]);
+    /* 输出 ×3 与实际 */
+    plot(function (p) { return p.o * 3; }, 'rgba(143,123,240,.85)', 1.5);
+    plot(function (p) { return p.v; }, '#ffb257', 2.2);
+    /* 读数 */
+    $('rTarget').textContent = s.target.toFixed(0);
+    $('rActual').textContent = (s.noise ? Math.round(s.v) : s.v).toFixed(0);
+    $('rError').textContent = (s.target - s.v).toFixed(1);
+    $('rOut').textContent = s.out.toFixed(1);
+  }
+
+  function loop() {
+    if (s.running) {
+      /* 每帧推进 2 拍：25Hz 控制节拍的可视化节奏 */
+      s.acc += 2;
+      while (s.acc >= 1) { step(); s.acc -= 1; }
+    }
+    draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

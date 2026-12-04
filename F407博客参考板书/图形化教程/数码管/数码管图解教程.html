@@ -1,0 +1,2656 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="数码管图解教程：共阴共阳、段码、静态驱动、动态扫描与消影，基于 STM32F407 标准库（StdPeriph）讲解，附段码实验室与扫描实验室。">
+<title>数码管图解 · 从 8 个 LED 到四位数字（STM32F407 · 标准库）</title>
+<style>
+:root {
+  --paper: #f4f0e7;
+  --paper-2: #ece5d7;
+  --card: #fffdf8;
+  --ink: #16211e;
+  --ink-2: #2b3833;
+  --muted: #64716b;
+  --line: #d9d1c1;
+  --line-2: #c7bda9;
+  --teal: #0f766e;
+  --teal-2: #0b5d57;
+  --teal-soft: #d8efe9;
+  --blue: #1d4ed8;
+  --blue-soft: #e4ebff;
+  --orange: #b45309;
+  --orange-soft: #ffead8;
+  --red: #b42318;
+  --red-soft: #fde4e1;
+  --gold: #8a6a1f;
+  --gold-soft: #f8eccb;
+  --code: #0d1614;
+  --code-2: #12201d;
+  --code-ink: #d9e9e2;
+  --led: #ff6b3d;
+  --led-off: #2a231e;
+  --panel: #140f0c;
+  --shadow: 0 18px 44px rgba(22, 33, 30, .08);
+  --shadow-sm: 0 8px 20px rgba(22, 33, 30, .06);
+  --radius: 18px;
+  --sidebar: 264px;
+  --mono: "Cascadia Code", Consolas, "Courier New", monospace;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  color: var(--ink);
+  background:
+    radial-gradient(1100px 520px at 78% -10%, rgba(15, 118, 110, .10), transparent 62%),
+    radial-gradient(900px 460px at 8% 18%, rgba(180, 83, 9, .07), transparent 58%),
+    var(--paper);
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  text-rendering: optimizeLegibility;
+}
+::selection { background: rgba(15, 118, 110, .22); }
+a { color: var(--teal-2); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { color: var(--orange); }
+code { font-family: var(--mono); font-size: .92em; }
+
+/* ---------- progress + sidebar ---------- */
+.progress {
+  position: fixed; inset: 0 auto auto 0; z-index: 80;
+  height: 3px; width: 0%;
+  background: linear-gradient(90deg, var(--teal), #2fa99e, var(--orange));
+  box-shadow: 0 0 14px rgba(15, 118, 110, .45);
+  transition: width .12s linear;
+}
+.sidebar {
+  position: fixed; inset: 0 auto 0 0; z-index: 60;
+  width: var(--sidebar);
+  padding: 26px 18px 24px;
+  overflow-y: auto;
+  color: #eaf1ec;
+  background:
+    linear-gradient(160deg, rgba(255,255,255,.055), transparent 38%),
+    linear-gradient(180deg, #11221e 0%, #0c1714 100%);
+  border-right: 1px solid rgba(255,255,255,.08);
+}
+.sidebar::-webkit-scrollbar { width: 6px; }
+.sidebar::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 99px; }
+.brand { padding: 4px 8px 16px; border-bottom: 1px solid rgba(255,255,255,.12); }
+.brand .en {
+  display: block;
+  font-family: var(--mono);
+  font-size: 25px; font-weight: 700; letter-spacing: .14em; color: #fff;
+}
+.brand .cn { display: block; margin-top: 2px; font-size: 12px; letter-spacing: .32em; color: #8fd3c8; }
+.brand .meta { display: block; margin-top: 12px; color: #9fb1aa; font-size: 11.5px; letter-spacing: .04em; }
+.nav-title {
+  margin: 22px 8px 8px;
+  color: #7f948c; font-size: 10.5px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase;
+}
+.side-nav { display: flex; flex-direction: column; gap: 2px; }
+.side-nav a {
+  display: grid; grid-template-columns: 26px 1fr; gap: 8px; align-items: baseline;
+  padding: 8px 9px; border-radius: 9px;
+  color: #c7d5cf; text-decoration: none; font-size: 13.2px; line-height: 1.45;
+  transition: background .18s, color .18s, transform .18s;
+}
+.side-nav a .n { color: #6e8a80; font-family: var(--mono); font-size: 10.5px; }
+.side-nav a:hover { background: rgba(255,255,255,.065); color: #fff; transform: translateX(2px); }
+.side-nav a.active { background: rgba(28, 154, 139, .18); color: #fff; box-shadow: inset 2px 0 0 #45bfb1; }
+.side-nav a.active .n { color: #7fe0d3; }
+.side-note {
+  margin: 22px 8px 0; padding: 12px 12px 11px;
+  border: 1px solid rgba(255,255,255,.10); border-radius: 12px;
+  background: rgba(255,255,255,.035);
+  color: #9fb1aa; font-size: 11.5px; line-height: 1.65;
+}
+.side-note b { color: #d9e9e2; }
+
+/* ---------- layout ---------- */
+main { margin-left: var(--sidebar); min-width: 0; }
+.wrap { width: min(1080px, calc(100% - 72px)); margin: 0 auto; }
+section { scroll-margin-top: 24px; padding: 58px 0 8px; }
+section + section { border-top: 1px solid rgba(199, 189, 169, .55); }
+
+/* ---------- hero ---------- */
+.hero {
+  position: relative;
+  min-height: 100vh;
+  display: flex; align-items: center;
+  padding: 64px 0 54px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+}
+.hero::before {
+  content: ""; position: absolute; inset: 0;
+  background-image:
+    linear-gradient(rgba(22,33,30,.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(22,33,30,.035) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: linear-gradient(180deg, rgba(0,0,0,.75), transparent 82%);
+  pointer-events: none;
+}
+.hero::after {
+  content: ""; position: absolute; right: -140px; top: 8%; width: 580px; height: 580px;
+  border: 1px solid rgba(15,118,110,.16); border-radius: 50%;
+  box-shadow: 0 0 0 56px rgba(15,118,110,.035), 0 0 0 112px rgba(15,118,110,.02);
+  pointer-events: none;
+}
+.hero .wrap { position: relative; z-index: 2; }
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 9px;
+  margin-bottom: 20px; padding: 6px 11px;
+  border: 1px solid rgba(15,118,110,.26); border-radius: 99px;
+  background: rgba(255,253,248,.65);
+  color: var(--teal-2); font-size: 11.5px; font-weight: 700; letter-spacing: .15em;
+}
+.eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 0 4px rgba(15,118,110,.12); }
+h1 {
+  margin: 0; font-size: clamp(40px, 6.4vw, 76px); line-height: 1.08;
+  letter-spacing: -.015em; font-weight: 800;
+}
+h1 .accent { color: var(--teal); }
+.hero .sub {
+  margin: 24px 0 0; max-width: 760px;
+  color: var(--ink-2); font-size: 17.5px; line-height: 1.95;
+}
+.hero .sub b { color: var(--ink); }
+.hero .byline { margin-top: 26px; color: var(--muted); font-size: 13px; }
+.hero .byline code { color: var(--teal-2); background: rgba(15,118,110,.08); padding: 2px 6px; border-radius: 5px; }
+.hero-stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; margin-top: 32px; max-width: 720px; }
+.stat { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,253,248,.6); }
+.stat .k { display: block; color: var(--muted); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; }
+.stat .v { display: block; margin-top: 3px; color: var(--ink); font-family: var(--mono); font-size: 16.5px; font-weight: 700; }
+.hero-display { margin-top: 34px; }
+.hero-display-inner {
+  display: inline-block; padding: 16px 22px 12px; border-radius: 18px;
+  background:
+    radial-gradient(420px 160px at 50% -30%, rgba(255,107,61,.12), transparent 70%),
+    linear-gradient(160deg, #1c1612, #100c09);
+  border: 1px solid #3a2f27;
+  box-shadow: inset 0 2px 16px rgba(0,0,0,.55), var(--shadow-sm);
+}
+.hero-digits { display: flex; gap: 20px; }
+.hero-digit { width: 62px; }
+.hero-tag { margin-top: 10px; text-align: center; color: #9c8a7b; font-family: var(--mono); font-size: 10.5px; letter-spacing: .08em; }
+
+/* ---------- headings ---------- */
+.section-head { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 20px; }
+.section-no {
+  flex: 0 0 auto; min-width: 64px;
+  font-family: var(--mono); font-size: 15px; font-weight: 700; color: var(--teal);
+  letter-spacing: .08em; padding-top: 10px;
+}
+.section-title { min-width: 0; }
+.kicker { margin: 0 0 3px; color: var(--orange); font-size: 11px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
+h2 { margin: 0; font-size: clamp(28px, 3.6vw, 36px); line-height: 1.22; letter-spacing: -.01em; }
+h3 { margin: 34px 0 10px; font-size: 21px; line-height: 1.35; }
+h4 { margin: 22px 0 8px; font-size: 16.5px; }
+.lead { margin: 10px 0 0; max-width: 880px; color: var(--ink-2); font-size: 17px; line-height: 1.9; }
+.muted { color: var(--muted); }
+.small { font-size: 13.5px; line-height: 1.7; }
+p { margin: 12px 0; }
+strong { color: var(--ink); }
+ul, ol { margin: 10px 0; padding-left: 1.5em; }
+li { margin: 5px 0; }
+
+/* ---------- cards / grids ---------- */
+.grid { display: grid; gap: 14px; }
+.grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.card {
+  padding: 18px 20px 16px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--card); box-shadow: var(--shadow-sm);
+}
+.card h3, .card h4 { margin-top: 0; }
+.card p:last-child, .card ul:last-child { margin-bottom: 0; }
+.card .tag { margin-bottom: 10px; }
+.card.teal { border-top: 3px solid var(--teal); }
+.card.blue { border-top: 3px solid var(--blue); }
+.card.orange { border-top: 3px solid var(--orange); }
+.card.red { border-top: 3px solid var(--red); }
+.tag {
+  display: inline-block; padding: 2px 8px; border-radius: 99px;
+  border: 1px solid var(--line-2); background: rgba(236,229,215,.55);
+  color: var(--muted); font-size: 10.5px; font-weight: 700; letter-spacing: .06em;
+}
+.tag.teal { background: var(--teal-soft); color: var(--teal-2); border-color: rgba(15,118,110,.18); }
+.tag.blue { background: var(--blue-soft); color: #173ea8; border-color: rgba(29,78,216,.16); }
+.tag.orange { background: var(--orange-soft); color: #8f3b06; border-color: rgba(180,83,9,.16); }
+.tag.red { background: var(--red-soft); color: #8e1c14; border-color: rgba(180,35,24,.16); }
+.tag.gold { background: var(--gold-soft); color: var(--gold); border-color: rgba(138,106,31,.18); }
+
+/* ---------- callouts ---------- */
+.callout {
+  position: relative; margin: 20px 0; padding: 16px 18px 14px 52px;
+  border: 1px solid var(--line); border-left: 4px solid var(--teal); border-radius: 12px;
+  background: rgba(216,239,233,.35);
+}
+.callout::before {
+  position: absolute; left: 16px; top: 17px;
+  display: grid; place-items: center; width: 22px; height: 22px;
+  border-radius: 50%; background: var(--teal); color: #fff;
+  font-size: 12px; font-weight: 800;
+  content: "i";
+}
+.callout .ct { display: block; margin-bottom: 3px; color: var(--teal-2); font-size: 11px; font-weight: 800; letter-spacing: .14em; }
+.callout p:last-child { margin-bottom: 0; }
+.callout.warn { border-left-color: var(--red); background: rgba(253,228,225,.45); }
+.callout.warn::before { content: "!"; background: var(--red); }
+.callout.warn .ct { color: var(--red); }
+.callout.tip { border-left-color: var(--orange); background: rgba(255,234,216,.5); }
+.callout.tip::before { content: "★"; background: var(--orange); font-size: 12px; }
+.callout.tip .ct { color: var(--orange); }
+.callout.quote { border-left-color: var(--blue); background: rgba(228,235,255,.48); }
+.callout.quote::before { content: "“"; background: var(--blue); font-family: Georgia, serif; font-size: 19px; }
+.callout.quote .ct { color: var(--blue); }
+
+/* ---------- tables ---------- */
+.table-wrap { margin: 18px 0; overflow-x: auto; border: 1px solid var(--line); border-radius: 13px; background: var(--card); }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th, td { padding: 9px 13px; border-bottom: 1px solid rgba(217,209,193,.7); text-align: left; vertical-align: top; }
+th { background: rgba(236,229,215,.5); color: var(--ink-2); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td code, th code { color: var(--teal-2); background: rgba(15,118,110,.07); padding: 1px 5px; border-radius: 4px; }
+.table-note { margin: -8px 0 18px; color: var(--muted); font-size: 12px; }
+.num { font-family: var(--mono); font-weight: 700; }
+.center { text-align: center; }
+
+/* ---------- code ---------- */
+.code-card {
+  margin: 18px 0 22px; border-radius: 13px; overflow: hidden;
+  background: var(--code); border: 1px solid rgba(255,255,255,.06);
+  box-shadow: var(--shadow-sm);
+}
+.code-head {
+  display: flex; align-items: center; gap: 9px;
+  padding: 9px 13px; background: var(--code-2);
+  border-bottom: 1px solid rgba(255,255,255,.07);
+  color: #8ea39a; font-family: var(--mono); font-size: 11px; letter-spacing: .04em;
+}
+.code-head .dots { display: flex; gap: 5px; margin-right: 2px; }
+.code-head .dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.18); }
+.code-head .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copy-btn {
+  margin-left: auto; padding: 4px 9px; border: 1px solid rgba(255,255,255,.16); border-radius: 6px;
+  background: rgba(255,255,255,.05); color: #b9ccc4; font-family: inherit; font-size: 10.5px;
+  cursor: pointer; transition: background .15s, color .15s;
+}
+.copy-btn:hover { background: rgba(255,255,255,.12); color: #fff; }
+.code-card pre {
+  margin: 0; padding: 16px 18px; overflow-x: auto;
+  color: var(--code-ink); font-family: var(--mono); font-size: 12.8px; line-height: 1.72;
+  tab-size: 4;
+}
+.code-card pre code { font-size: inherit; }
+.tok-com { color: #6f8a80; font-style: italic; }
+.tok-str { color: #f0b27a; }
+.tok-num { color: #ffd479; }
+.tok-kw { color: #7dd3c7; }
+.tok-pre { color: #8ec5ff; }
+.code-note { margin: -10px 0 22px; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+.code-note b { color: var(--ink-2); }
+
+/* ---------- figures ---------- */
+.figure {
+  margin: 22px 0; padding: 14px 16px 10px;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--card); box-shadow: var(--shadow-sm);
+}
+.fig-scroll { width: 100%; }
+.figure svg { display: block; width: 100%; height: auto; }
+.figure figcaption {
+  margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(199,189,169,.7);
+  color: var(--muted); font-size: 12px; line-height: 1.6;
+}
+.figure figcaption b { color: var(--ink-2); }
+.svg-card { fill: #fffdf8; stroke: #d9d1c1; stroke-width: 1.2; }
+.svg-panel { fill: #f8f4eb; stroke: #ddd5c6; stroke-width: 1; }
+.svg-ink { fill: #16211e; }
+.svg-muted { fill: #64716b; }
+.svg-teal { fill: #0f766e; }
+.svg-blue { fill: #1d4ed8; }
+.svg-orange { fill: #b45309; }
+.svg-red { fill: #b42318; }
+.svg-white { fill: #fff; }
+.svg-line { stroke: #b9ad99; stroke-width: 1.2; fill: none; }
+.svg-line-teal { stroke: #0f766e; stroke-width: 2; fill: none; }
+.svg-line-blue { stroke: #1d4ed8; stroke-width: 2; fill: none; }
+.svg-line-orange { stroke: #b45309; stroke-width: 2; fill: none; }
+.svg-dash { stroke: #b9ad99; stroke-width: 1; stroke-dasharray: 4 5; fill: none; }
+.svg-text { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+.svg-mono-t { font-family: var(--mono); }
+
+/* ---------- interactive bits ---------- */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 13px; border: 1px solid rgba(15,118,110,.3); border-radius: 8px;
+  background: var(--teal); color: #fff; font-family: inherit; font-size: 12.5px; font-weight: 700;
+  cursor: pointer; transition: transform .15s, background .15s;
+}
+.btn:hover { background: var(--teal-2); transform: translateY(-1px); }
+.btn.ghost { background: transparent; color: var(--teal-2); }
+.btn.ghost:hover { background: var(--teal-soft); }
+.btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+.mode-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 11px; background: rgba(236,229,215,.5); }
+.mode-tabs button {
+  padding: 5px 12px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.mode-tabs button.active { background: var(--card); color: var(--ink); box-shadow: 0 2px 8px rgba(22,33,30,.08); }
+.sim {
+  margin: 22px 0; border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+  background: var(--card); box-shadow: var(--shadow-sm);
+}
+.sim-head { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 13px 16px; border-bottom: 1px solid var(--line); background: rgba(236,229,215,.42); }
+.sim-head b { font-size: 13.5px; }
+.sim-head .spacer { flex: 1; }
+.sim-head .hint { color: var(--muted); font-size: 11.5px; }
+.sim-body { display: grid; grid-template-columns: 1.02fr 1fr; gap: 0; }
+.sim-left { padding: 16px; border-right: 1px solid var(--line); }
+.sim-right { padding: 16px; }
+.sim h4 { margin: 0 0 8px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.sim-readout { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; margin: 8px 0 12px; }
+.sim-readout div { padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.sim-readout .k { display: block; color: var(--muted); font-size: 10px; }
+.sim-readout .v { display: block; font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
+.readout { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin: 10px 0 12px; }
+.readout div { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,253,248,.8); }
+.readout .k { display: block; color: var(--muted); font-size: 10.5px; }
+.readout .v { display: block; margin-top: 2px; font-family: var(--mono); font-size: 15px; font-weight: 700; color: var(--teal-2); }
+
+/* ---------- digit panels ---------- */
+.digit-panel {
+  display: inline-flex; gap: 14px; justify-content: center; align-items: center;
+  padding: 18px 20px; border-radius: 16px;
+  background:
+    radial-gradient(360px 140px at 50% -20%, rgba(255,107,61,.10), transparent 70%),
+    linear-gradient(160deg, #1a1410, #0f0b09);
+  border: 1px solid #3a2f27;
+  box-shadow: inset 0 3px 18px rgba(0,0,0,.5);
+}
+.digit-panel-wrap { display: flex; justify-content: center; padding: 8px 0 4px; }
+.digit-slot { position: relative; width: 66px; }
+#seg-big { width: 170px; }
+.digit-svg { display: block; width: 100%; height: auto; }
+.seg { transition: fill .12s ease, filter .12s ease; }
+.seg.off { fill: var(--led-off); }
+.seg.on { fill: var(--led); filter: drop-shadow(0 0 5px rgba(255,107,61,.55)); }
+#seg-big .seg { cursor: pointer; }
+#seg-big .seg:hover { filter: drop-shadow(0 0 8px rgba(255,140,90,.85)); }
+.digit-caption { display: block; margin-top: 10px; text-align: center; color: var(--muted); font-size: 11.5px; }
+.digit-panel.captionized { flex-direction: column; }
+
+/* scan lab */
+.digit-panel.scan .digit-slot { width: 62px; opacity: .15; transition: opacity .04s linear; }
+.digit-panel.scan .digit-slot.lit { opacity: 1; }
+.digit-slot.scanning::after {
+  content: ""; position: absolute; inset: -7px; border: 1.5px dashed rgba(15,118,110,.45); border-radius: 10px;
+  pointer-events: none;
+}
+.digit-slot.ghosting::before {
+  content: "残影"; position: absolute; top: -12px; left: 50%; transform: translateX(-50%);
+  padding: 1px 7px; border-radius: 99px; background: var(--red); color: #fff;
+  font-size: 9px; letter-spacing: .1em; z-index: 3;
+}
+.scan-verdict { margin-top: 12px; padding: 9px 12px; border: 1px dashed var(--line-2); border-radius: 9px; background: rgba(236,229,215,.4); color: var(--ink-2); font-size: 12.5px; text-align: center; }
+.slider-row { display: flex; align-items: center; gap: 12px; margin: 14px 0 2px; }
+.slider-row input[type="range"] { flex: 1; accent-color: var(--teal); cursor: pointer; }
+.slider-row .val { min-width: 88px; text-align: right; font-family: var(--mono); font-weight: 700; color: var(--teal-2); font-size: 13px; }
+.scale-row { display: flex; justify-content: space-between; margin: 0 0 12px; color: var(--muted); font-family: var(--mono); font-size: 10px; }
+.wave-wrap { margin-top: 10px; padding: 8px 10px 6px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.wave-wrap canvas { display: block; width: 100%; height: 138px; }
+.wave-note { margin-top: 4px; color: var(--muted); font-size: 10.5px; }
+
+/* seg lab */
+.preset-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 14px; }
+.preset-row button {
+  width: 34px; height: 32px; border: 1px solid var(--line); border-radius: 8px;
+  background: #fff; color: var(--ink-2); font-family: var(--mono); font-size: 13px; font-weight: 700; cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.preset-row button:hover { border-color: var(--teal); }
+.preset-row button.active { background: var(--teal-soft); border-color: rgba(15,118,110,.45); color: var(--teal-2); }
+.preset-row button.clear { width: auto; padding: 0 10px; font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.bit-row { display: grid; grid-template-columns: repeat(8, minmax(0,1fr)); gap: 4px; margin: 8px 0 12px; }
+.bit-chip { padding: 6px 3px; border: 1px solid var(--line); border-radius: 8px; background: #fff; text-align: center; transition: background .15s, border-color .15s; }
+.bit-chip b { display: block; font-family: var(--mono); font-size: 9.5px; color: var(--muted); font-weight: 600; }
+.bit-chip i { display: block; font-size: 9.5px; color: var(--muted); font-style: normal; }
+.bit-chip span { display: block; margin-top: 2px; font-family: var(--mono); font-size: 14px; font-weight: 700; }
+.bit-chip.one { border-color: rgba(180,83,9,.35); background: var(--orange-soft); }
+.bit-chip.one span { color: var(--orange); }
+.bit-chip.zero span { color: var(--muted); }
+.sim-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+
+/* ghost lab */
+.seq-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 8px; }
+.seq-chip {
+  padding: 6px 11px; border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  color: var(--muted); font-size: 11.5px; transition: all .2s;
+}
+.seq-chip.active { border-color: var(--teal); background: var(--teal-soft); color: var(--teal-2); font-weight: 700; }
+.seq-chip.warn.active { border-color: var(--red); background: var(--red-soft); color: var(--red); }
+.ghost-status { min-height: 40px; margin-top: 4px; padding: 9px 12px; border: 1px dashed var(--line-2); border-radius: 9px; background: rgba(236,229,215,.4); color: var(--ink-2); font-size: 12.5px; }
+.ghost-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
+
+/* ---------- misc ---------- */
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.steps { margin: 22px 0; }
+.step { position: relative; display: grid; grid-template-columns: 42px 1fr; gap: 14px; padding-bottom: 22px; }
+.step-no {
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--teal); color: #fff; font-family: var(--mono); font-size: 13px; font-weight: 700;
+}
+.step-body { padding-top: 2px; }
+.step-body h4 { margin: 0 0 4px; }
+.step-body p { margin: 4px 0; }
+.checklist { list-style: none; padding: 0; margin: 14px 0; }
+.checklist li { position: relative; padding: 7px 0 7px 30px; border-bottom: 1px dashed rgba(199,189,169,.65); }
+.checklist li:last-child { border-bottom: 0; }
+.checklist li::before {
+  content: "✓"; position: absolute; left: 0; top: 7px;
+  display: grid; place-items: center; width: 19px; height: 19px;
+  border-radius: 50%; background: var(--teal-soft); color: var(--teal-2);
+  font-size: 11px; font-weight: 800;
+}
+.big-quote {
+  margin: 28px 0; padding: 24px 26px;
+  border-left: 5px solid var(--teal); background: rgba(216,239,233,.45);
+  font-family: "Iowan Old Style", "Songti SC", serif; font-size: 21px; line-height: 1.65;
+}
+.big-quote b { color: var(--teal-2); }
+details {
+  margin: 12px 0; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--card); overflow: hidden;
+}
+details summary {
+  padding: 12px 0; cursor: pointer; color: var(--teal-2); font-weight: 700; font-size: 13.5px;
+  list-style: none;
+}
+details summary::-webkit-details-marker { display: none; }
+details summary::before { content: "＋ "; color: var(--orange); font-weight: 800; }
+details[open] summary::before { content: "－ "; }
+details[open] { padding-bottom: 14px; }
+details .code-card:last-child { margin-bottom: 4px; }
+.footer {
+  margin-top: 50px; padding: 32px 0 60px; border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 12.5px; line-height: 1.8;
+}
+.footer b { color: var(--ink-2); }
+.footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; }
+
+/* ---------- reveal ---------- */
+.reveal { opacity: 0; transform: translateY(14px); transition: opacity .55s ease, transform .55s ease; }
+.reveal.in { opacity: 1; transform: none; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+
+/* ---------- responsive ---------- */
+@media (max-width: 1180px) {
+  :root { --sidebar: 232px; }
+  .wrap { width: min(100% - 44px, 980px); }
+  .grid-4 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 920px) {
+  .sidebar {
+    position: relative; width: 100%; height: auto; max-height: none;
+    padding: 18px 18px 14px; border-right: 0; border-bottom: 1px solid rgba(255,255,255,.1);
+  }
+  .brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding-bottom: 10px; }
+  .brand .meta { margin-top: 0; }
+  .nav-title { display: none; }
+  .side-nav { flex-direction: row; overflow-x: auto; gap: 4px; padding-bottom: 4px; }
+  .side-nav a { flex: 0 0 auto; grid-template-columns: 20px auto; padding: 6px 9px; font-size: 12px; white-space: nowrap; }
+  .side-note { display: none; }
+  main { margin-left: 0; }
+  .hero { min-height: auto; padding-top: 42px; }
+  .hero::after { opacity: .5; }
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  .split { grid-template-columns: 1fr; }
+  .sim-body { grid-template-columns: 1fr; }
+  .sim-left { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+@media screen and (max-width: 920px) {
+  .fig-scroll { overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+  .fig-scroll svg { min-width: 860px; }
+  .figure figcaption::after { content: " · 可左右滑动"; color: var(--teal); font-weight: 600; }
+}
+@media (max-width: 620px) {
+  body { font-size: 15px; }
+  .wrap { width: calc(100% - 28px); }
+  .hero-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .readout { grid-template-columns: 1fr; }
+  .section-head { gap: 10px; }
+  .section-no { min-width: 38px; font-size: 12px; }
+  h2 { font-size: 28px; }
+  .figure { margin-left: -4px; margin-right: -4px; padding: 9px; }
+  pre { font-size: 11.2px; padding: 14px; }
+  .code-head { font-size: 10px; }
+  .grid-4 { grid-template-columns: 1fr; }
+  .bit-row { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  .hero-digits { gap: 12px; }
+  .hero-digit { width: 48px; }
+  #seg-big { width: 132px; }
+  .digit-panel.scan .digit-slot { width: 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .reveal { opacity: 1; transform: none; }
+}
+
+/* ---------- print / PDF ---------- */
+@page { size: A4; margin: 13mm 12mm 15mm; }
+@media print {
+  :root { --sidebar: 0px; }
+  html, body { background: #fff !important; color: #111; font-size: 10.2pt; line-height: 1.55; }
+  .sidebar, .progress, .copy-btn, .mode-tabs, .sim { display: none !important; }
+  main { margin: 0 !important; }
+  .wrap { width: 100%; }
+  section { padding: 14mm 0 0; border-top: 0; page-break-before: always; }
+  section:first-of-type { page-break-before: auto; }
+  section + section { border-top: 0; }
+  .hero { min-height: auto; padding: 0 0 12mm; border-bottom: 0; page-break-after: always; }
+  .hero::before, .hero::after, .hero-display { display: none; }
+  h1 { font-size: 34pt; max-width: none; }
+  .hero .sub { font-size: 11.5pt; }
+  .hero-stats { grid-template-columns: repeat(4, 1fr); }
+  h2 { font-size: 21pt; page-break-before: auto; page-break-after: avoid; }
+  h3 { font-size: 13pt; page-break-after: avoid; }
+  h4 { font-size: 11pt; page-break-after: avoid; }
+  .card, .callout, .figure, .step, details { page-break-inside: avoid; }
+  .table-wrap { page-break-inside: auto; overflow: visible !important; }
+  table { page-break-inside: auto; }
+  thead { display: table-header-group; }
+  tr { page-break-inside: avoid; }
+  .figure { box-shadow: none; padding: 8px; }
+  .fig-scroll { overflow: visible !important; }
+  .fig-scroll svg { min-width: 0 !important; }
+  .code-card { box-shadow: none; background: #f6f4ee; border: 1px solid #ccc; }
+  .code-head { background: #e9e5da; color: #555; }
+  .code-head .dots { display: none; }
+  pre { color: #111 !important; font-size: 8.3pt; line-height: 1.45; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .tok-com { color: #557; }
+  .tok-str { color: #7a3e00; }
+  .tok-num { color: #7a4b00; }
+  .tok-kw { color: #0b5d57; }
+  .tok-pre { color: #1d4ed8; }
+  table { font-size: 8.5pt; }
+  th, td { padding: 5px 7px; }
+  .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .card { padding: 11px 13px; }
+  a { color: inherit; text-decoration: none; }
+  .footer { page-break-before: avoid; }
+  .reveal { opacity: 1 !important; transform: none !important; }
+  details { padding: 0 12px; }
+  details summary { color: #0b5d57; }
+}
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+
+<aside class="sidebar">
+  <div class="brand">
+    <span class="en">SMG</span>
+    <span class="cn">数码管 · 图解</span>
+    <span class="meta">STM32F407 · 标准库 · 4 位扫描</span>
+  </div>
+  <div class="nav-title">阅读路线</div>
+  <nav class="side-nav">
+    <a href="#start"><span class="n">00</span><span>先看结论</span></a>
+    <a href="#anatomy"><span class="n">01</span><span>数码管解剖</span></a>
+    <a href="#polarity"><span class="n">02</span><span>共阴与共阳</span></a>
+    <a href="#code"><span class="n">03</span><span>段码实验室</span></a>
+    <a href="#static"><span class="n">04</span><span>一位静态驱动</span></a>
+    <a href="#multi"><span class="n">05</span><span>多位数码管</span></a>
+    <a href="#scan"><span class="n">06</span><span>动态扫描</span></a>
+    <a href="#ghost"><span class="n">07</span><span>消影</span></a>
+    <a href="#tick"><span class="n">08</span><span>1ms 时基</span></a>
+    <a href="#power"><span class="n">09</span><span>亮度与限流</span></a>
+    <a href="#debug"><span class="n">10</span><span>排错清单</span></a>
+    <a href="#practice"><span class="n">11</span><span>练习与速查</span></a>
+  </nav>
+  <div class="side-note">
+    <b>建议顺序：</b><br>
+    01–03 建立「段 + 字节」的直觉<br>
+    04–06 从 8 根线走到动态扫描<br>
+    07–09 把画面做干净、做稳<br>
+    10–11 排错与练习
+  </div>
+</aside>
+
+<main>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <div class="eyebrow">STM32F407 · 标准库（StdPeriph）· 外接 4 位共阴数码管</div>
+    <h1>8 颗 LED，<br><span class="accent">拼出一块显示屏</span></h1>
+    <p class="sub">数码管的全部秘密只有三件事：<b>段码</b>决定画什么，<b>位选</b>决定画在哪，<b>扫描</b>决定人眼为什么能同时看到四幅画。这一篇用你仓库里的标准库模板，把这三件事一行一行讲透。</p>
+    <p class="byline">代码可直接放进 <code>标准库开发F407</code> 的 <code>Hardware/SMG.c</code> · 段选 PA0~PA7 · 位选 PB0~PB3 · TIM3 提供 1 ms 时基</p>
+    <div class="hero-stats">
+      <div class="stat"><span class="k">段数</span><span class="v">8（7 段 + dp）</span></div>
+      <div class="stat"><span class="k">位选</span><span class="v">4 位</span></div>
+      <div class="stat"><span class="k">每位点亮</span><span class="v">1 ms</span></div>
+      <div class="stat"><span class="k">整屏刷新</span><span class="v">250 Hz</span></div>
+    </div>
+    <div class="hero-display">
+      <div class="hero-display-inner">
+        <div class="hero-digits" id="hero-digits" aria-label="四位数字 1234 示意"></div>
+        <div class="hero-tag">DIG1 → DIG4，每 1 ms 换一位</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="start">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">00</div>
+      <div class="section-title">
+        <p class="kicker">先把地图画出来</p>
+        <h2>数码管只做三件事</h2>
+        <p class="lead">看上去是一块「屏幕」，拆开其实只有三个问题：<strong>每一段画不画</strong>（段码）、<strong>在哪一位画</strong>（位选）、<strong>怎么让四幅画同时挂在眼前</strong>（扫描）。把这三件事拆开，后面每一行代码都能归位。</p>
+      </div>
+    </div>
+
+    <div class="grid grid-3">
+      <div class="card teal reveal">
+        <span class="tag teal">段码</span>
+        <h4>画什么</h4>
+        <p>8 个 bit 对应 8 段 LED。写 <code>0x06</code>，「1」就出现——段码就是<strong>把一幅画压缩成一个字节</strong>。</p>
+      </div>
+      <div class="card blue reveal">
+        <span class="tag blue">位选</span>
+        <h4>画在哪</h4>
+        <p>四位数码管共用段总线，只有公共端各自独立。哪一位的公共端被打开，段码就画在哪一位。</p>
+      </div>
+      <div class="card orange reveal">
+        <span class="tag orange">扫描</span>
+        <h4>怎么同时看见</h4>
+        <p>同一时刻其实只亮一位。轮转足够快，人眼把四次闪光缝成一张图——这就是动态扫描。</p>
+      </div>
+    </div>
+
+    <div class="callout tip reveal">
+      <span class="ct">怎么读这篇</span>
+      <p><b>第一遍</b>看图和加粗结论，建立「段 → 字节 → 扫描」的直觉；<b>第二遍</b>把 04~08 节的代码贴进 <code>Hardware/SMG.c</code> 实际跑；<b>第三遍</b>做 11 节的练习，自己把段码推一遍。</p>
+    </div>
+
+    <div class="callout warn reveal">
+      <span class="ct">先说清楚硬件前提</span>
+      <p>天马 F407 板载<strong>没有数码管</strong>（原理图上只有 LED、蜂鸣器、按键这些）。本文按<strong>外接 1 位或 4 位共阴数码管</strong>来讲：可以买一个 4 位模块插在面包板上，也可以先只拿万用表验证段序。任何空闲 GPIO 都能照搬，文中用 PA0~PA7 做段选、PB0~PB3 做位选。</p>
+    </div>
+
+    <div class="big-quote">数码管没有「显存」。你看到的每一个字，都是 MCU 按毫秒节奏<strong>现画</strong>出来的。</div>
+  </div>
+</section>
+
+<section id="anatomy">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">01</div>
+      <div class="section-title">
+        <p class="kicker">拆开外壳看内部</p>
+        <h2>八段，就是八颗 LED</h2>
+        <p class="lead">把数码管放在手心里看：七个细长的段加一个小数点，每「段」都是一颗独立的 LED。没有芯片、没有驱动逻辑，<strong>你给它什么电平，它就亮什么段</strong>。</p>
+      </div>
+    </div>
+
+    <figure class="figure reveal">
+      <div class="fig-scroll">
+        <svg viewBox="0 0 1000 470" role="img" aria-label="数码管八段解剖图：a 到 g 七段加小数点 dp">
+          <defs>
+            <filter id="glowAnatomy" x="-60%" y="-60%" width="220%" height="220%">
+              <feGaussianBlur stdDeviation="4" result="b"/>
+              <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+          </defs>
+          <rect x="118" y="26" width="312" height="404" rx="20" fill="#140f0c" stroke="#3a2f27" stroke-width="1.5"/>
+          <g filter="url(#glowAnatomy)">
+            <rect x="186" y="52" width="144" height="24" rx="9" fill="#ff6b3d"/>
+            <rect x="160" y="78" width="24" height="140" rx="9" fill="#ff6b3d"/>
+            <rect x="332" y="78" width="24" height="140" rx="9" fill="#ff6b3d"/>
+            <rect x="186" y="220" width="144" height="24" rx="9" fill="#ff6b3d"/>
+            <rect x="160" y="246" width="24" height="140" rx="9" fill="#ff6b3d"/>
+            <rect x="332" y="246" width="24" height="140" rx="9" fill="#ff6b3d"/>
+            <rect x="186" y="388" width="144" height="24" rx="9" fill="#ff6b3d"/>
+            <circle cx="372" cy="400" r="12" fill="#ff6b3d"/>
+          </g>
+          <g font-family="Cascadia Code, Consolas, monospace" font-size="15" font-weight="700" fill="#0f766e">
+            <text x="258" y="42" text-anchor="middle">a</text>
+            <text x="400" y="154">b</text>
+            <text x="400" y="322">c</text>
+            <text x="258" y="452" text-anchor="middle">d</text>
+            <text x="122" y="322" text-anchor="end">e</text>
+            <text x="122" y="154" text-anchor="end">f</text>
+            <text x="400" y="240">g</text>
+            <text x="400" y="406">dp</text>
+          </g>
+          <g stroke="#b9ad99" stroke-width="1" fill="none">
+            <line x1="258" y1="46" x2="258" y2="52"/>
+            <line x1="356" y1="150" x2="392" y2="150"/>
+            <line x1="356" y1="318" x2="392" y2="318"/>
+            <line x1="258" y1="416" x2="258" y2="438"/>
+            <line x1="160" y1="318" x2="130" y2="318"/>
+            <line x1="160" y1="150" x2="130" y2="150"/>
+            <line x1="330" y1="232" x2="392" y2="232"/>
+            <line x1="384" y1="400" x2="392" y2="400"/>
+          </g>
+
+          <rect x="486" y="48" width="470" height="106" rx="14" class="svg-card"/>
+          <text x="510" y="80" class="svg-ink" font-size="16" font-weight="700">7 段 = a ~ g</text>
+          <text x="510" y="106" class="svg-muted" font-size="12.5">排成「日」字，决定显示什么数字；段名按顺时针从顶部开始。</text>
+          <text x="510" y="130" class="svg-muted" font-size="12.5">其实每段是一条长条 LED，外面套着散光塑料。</text>
+
+          <rect x="486" y="170" width="470" height="106" rx="14" class="svg-card"/>
+          <text x="510" y="202" class="svg-ink" font-size="16" font-weight="700">dp = 第 8 段</text>
+          <text x="510" y="228" class="svg-muted" font-size="12.5">小数点单独由一位控制，显示时钟、温度时才会用到。</text>
+          <text x="510" y="252" class="svg-muted" font-size="12.5">所以「七段数码管」习惯上其实有 8 段。</text>
+
+          <rect x="486" y="292" width="470" height="106" rx="14" class="svg-card"/>
+          <text x="510" y="324" class="svg-ink" font-size="16" font-weight="700">每段 = 一颗 LED</text>
+          <text x="510" y="350" class="svg-muted" font-size="12.5">没有驱动芯片，段脚给对电平就亮；8 颗 LED 的公共端接在一起，</text>
+          <text x="510" y="374" class="svg-muted" font-size="12.5">公共端接 GND 还是 VCC，就分出共阴和共阳两种。</text>
+        </svg>
+      </div>
+      <figcaption><b>图 1</b>　八段数码管解剖：a~g 加 dp，每段都是一颗独立 LED。常见尺寸 0.36 / 0.56 / 0.8 英寸，段序以实际器件丝印为准。</figcaption>
+    </figure>
+
+    <h3>段的命名与位置</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>段</th><th>位置</th><th>在「日」字里的角色</th><th>备注</th></tr></thead>
+        <tbody>
+          <tr><td class="num">a</td><td>顶部横段</td><td>顶边</td><td>段名从这里开始按顺时针走</td></tr>
+          <tr><td class="num">b</td><td>右上竖段</td><td>右上部</td><td>与 f 对称</td></tr>
+          <tr><td class="num">c</td><td>右下竖段</td><td>右下部</td><td>与 e 对称</td></tr>
+          <tr><td class="num">d</td><td>底部横段</td><td>底边</td><td>与 a 对称</td></tr>
+          <tr><td class="num">e</td><td>左下竖段</td><td>左下部</td><td></td></tr>
+          <tr><td class="num">f</td><td>左上竖段</td><td>左上部</td><td></td></tr>
+          <tr><td class="num">g</td><td>中间横段</td><td>腰线</td><td>「8」比「0」多出的那一段</td></tr>
+          <tr><td class="num">dp</td><td>右下角</td><td>小数点</td><td>第 8 段，单独控制</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout reveal">
+      <span class="ct">为什么是「日」字</span>
+      <p>七段能清楚显示 0~9，也能凑合显示 A~F、H、L 等简单字母；再复杂的字母就得上 14 段 / 16 段「米字管」或点阵屏。数码管的定位很明确：<strong>只要数字够醒目</strong>，就选它——阳光下可视、成本低、MCU 好驱动。</p>
+    </div>
+
+    <div class="callout tip reveal">
+      <span class="ct">和板载 LED 的关系</span>
+      <p>你之前点亮的 LED0/LED1，本质上就是「一颗长得像灯珠的 LED」；数码管只是把 8 颗这样的 LED 装进同一个壳、共用一根公共线。<strong>会点灯，就已经会点一段了。</strong>剩下的只是「同时点 8 段」和「轮流点很多位」。</p>
+    </div>
+  </div>
+</section>
+
+<section id="polarity">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">02</div>
+      <div class="section-title">
+        <p class="kicker">电流方向决定一切</p>
+        <h2>共阴与共阳：同一幅画，两种段码</h2>
+        <p class="lead">8 颗 LED 的公共端接法只有两种：公共端接 <strong>GND</strong> 叫<strong>共阴</strong>，段脚给高电平点亮；公共端接 <strong>VCC</strong> 叫<strong>共阳</strong>，段脚给低电平点亮。名字听起来玄，本质就是<strong>电流往哪边流</strong>。</p>
+      </div>
+    </div>
+
+    <figure class="figure reveal">
+      <div class="fig-scroll">
+        <svg viewBox="0 0 1080 540" role="img" aria-label="共阴与共阳两种接法的电流方向对比">
+          <defs>
+            <marker id="arrPol" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="#0f766e"/>
+            </marker>
+          </defs>
+          <!-- 共阴 -->
+          <rect x="36" y="30" width="1008" height="218" rx="16" class="svg-card"/>
+          <text x="62" y="68" class="svg-ink" font-size="19" font-weight="700">共阴 · Common Cathode</text>
+          <text x="62" y="90" class="svg-muted" font-size="12.5">8 颗 LED 的阴极接在一起，公共端接地。</text>
+          <rect x="62" y="116" width="150" height="64" rx="10" class="svg-panel"/>
+          <text x="137" y="144" text-anchor="middle" class="svg-ink" font-size="14" font-weight="700">GPIO 段脚</text>
+          <text x="137" y="164" text-anchor="middle" class="svg-teal svg-mono-t" font-size="12">PA0 = 1（3.3V）</text>
+          <line x1="212" y1="148" x2="286" y2="148" class="svg-line-teal"/>
+          <rect x="290" y="126" width="120" height="44" rx="8" fill="#f8eccb" stroke="#c7bda9"/>
+          <text x="350" y="153" text-anchor="middle" class="svg-orange svg-mono-t" font-size="13" font-weight="700">220Ω</text>
+          <line x1="410" y1="148" x2="486" y2="148" class="svg-line-teal"/>
+          <!-- LED 符号：三角形 + 竖线 + 射线 -->
+          <g transform="translate(490 118)">
+            <polygon points="0,30 44,0 44,60" fill="#ff6b3d" stroke="#b45309" stroke-width="1.5"/>
+            <line x1="44" y1="0" x2="44" y2="60" stroke="#b45309" stroke-width="3"/>
+            <line x1="54" y1="8" x2="66" y2="-4" stroke="#b45309" stroke-width="1.6"/>
+            <line x1="58" y1="22" x2="72" y2="14" stroke="#b45309" stroke-width="1.6"/>
+            <text x="62" y="86" class="svg-muted" font-size="11.5">段 a</text>
+          </g>
+          <line x1="556" y1="148" x2="640" y2="148" class="svg-line-teal"/>
+          <circle cx="648" cy="148" r="5" fill="#0f766e"/>
+          <line x1="648" y1="148" x2="648" y2="196" class="svg-line-teal"/>
+          <!-- GND -->
+          <g stroke="#0f766e" stroke-width="2.4" fill="none">
+            <line x1="620" y1="200" x2="676" y2="200"/>
+            <line x1="630" y1="210" x2="666" y2="210"/>
+            <line x1="640" y1="220" x2="656" y2="220"/>
+          </g>
+          <text x="648" y="240" text-anchor="middle" class="svg-muted" font-size="11.5">公共端 · GND</text>
+          <path d="M600 122 L600 92 L760 92" stroke="#0f766e" stroke-width="1.6" stroke-dasharray="4 4" fill="none" marker-end="url(#arrPol)"/>
+          <text x="772" y="97" class="svg-teal" font-size="12.5">电流：GPIO → 电阻 → LED → GND</text>
+          <rect x="820" y="118" width="196" height="60" rx="9" fill="#d8efe9" stroke="rgba(15,118,110,.25)"/>
+          <text x="918" y="143" text-anchor="middle" class="svg-teal" font-size="13" font-weight="700">写 1 → 点亮</text>
+          <text x="918" y="164" text-anchor="middle" class="svg-muted" font-size="11.5">写 0 → 熄灭（不灌电流）</text>
+
+          <!-- 共阳 -->
+          <rect x="36" y="272" width="1008" height="238" rx="16" class="svg-card"/>
+          <text x="62" y="310" class="svg-ink" font-size="19" font-weight="700">共阳 · Common Anode</text>
+          <text x="62" y="332" class="svg-muted" font-size="12.5">8 颗 LED 的阳极接在一起，公共端接 3.3V。</text>
+          <rect x="62" y="366" width="150" height="64" rx="10" class="svg-panel"/>
+          <text x="137" y="394" text-anchor="middle" class="svg-ink" font-size="14" font-weight="700">公共端</text>
+          <text x="137" y="414" text-anchor="middle" class="svg-teal svg-mono-t" font-size="12">VCC = 3.3V</text>
+          <line x1="212" y1="398" x2="300" y2="398" class="svg-line-teal"/>
+          <g transform="translate(304 368)">
+            <polygon points="0,0 44,0 22,44" fill="#ff6b3d" stroke="#b45309" stroke-width="1.5"/>
+            <line x1="0" y1="44" x2="44" y2="44" stroke="#b45309" stroke-width="3"/>
+            <text x="0" y="68" class="svg-muted" font-size="11.5">段 a（阳极朝 VCC）</text>
+          </g>
+          <line x1="326" y1="414" x2="326" y2="446" class="svg-line-teal"/>
+          <rect x="266" y="450" width="120" height="40" rx="8" fill="#f8eccb" stroke="#c7bda9"/>
+          <text x="326" y="475" text-anchor="middle" class="svg-orange svg-mono-t" font-size="13" font-weight="700">220Ω</text>
+          <line x1="386" y1="470" x2="520" y2="470" class="svg-line-teal"/>
+          <rect x="524" y="438" width="176" height="64" rx="10" class="svg-panel"/>
+          <text x="612" y="466" text-anchor="middle" class="svg-ink" font-size="14" font-weight="700">GPIO 段脚</text>
+          <text x="612" y="486" text-anchor="middle" class="svg-teal svg-mono-t" font-size="12">PA0 = 0（0V）</text>
+          <path d="M356 436 L356 356 L520 356" stroke="#0f766e" stroke-width="1.6" stroke-dasharray="4 4" fill="none" marker-end="url(#arrPol)"/>
+          <text x="532" y="361" class="svg-teal" font-size="12.5">电流：VCC → LED → 电阻 → GPIO（灌入 MCU）</text>
+          <rect x="820" y="366" width="196" height="60" rx="9" fill="#ffead8" stroke="rgba(180,83,9,.25)"/>
+          <text x="918" y="391" text-anchor="middle" class="svg-orange" font-size="13" font-weight="700">写 0 → 点亮</text>
+          <text x="918" y="412" text-anchor="middle" class="svg-muted" font-size="11.5">写 1 → 熄灭（两端都是 3.3V）</text>
+          <text x="820" y="470" class="svg-muted" font-size="11.5">※ 共阳电流是「灌」进 MCU 的，所以叫灌电流</text>
+        </svg>
+      </div>
+      <figcaption><b>图 2</b>　共阴看「谁给电流」：MCU 输出高电平把电流推出去（拉电流）；共阳看「谁收电流」：MCU 输出低电平把电流吸进来（灌电流）。</figcaption>
+    </figure>
+
+    <h3>一张表分清两种极性</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>项目</th><th>共阴（Common Cathode）</th><th>共阳（Common Anode）</th></tr></thead>
+        <tbody>
+          <tr><td>公共端接法</td><td>接 GND（0V）</td><td>接 VCC（3.3V / 5V）</td></tr>
+          <tr><td>段脚点亮电平</td><td><b>高电平 1</b></td><td><b>低电平 0</b></td></tr>
+          <tr><td>段脚熄灭电平</td><td>低电平 0</td><td>高电平 1</td></tr>
+          <tr><td>段码关系</td><td>「1」的 bit = 点亮的段</td><td>共阳段码 = <code>~共阴段码</code>（按位取反）</td></tr>
+          <tr><td>MCU 电流方向</td><td>拉电流（source）</td><td>灌电流（sink）</td></tr>
+          <tr><td>板载类比</td><td>—</td><td>LED0/LED1：VCC 经 1k 电阻到 PF9，<b>低电平点亮</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout warn reveal">
+      <span class="ct">别把 LED 的直觉直接搬过来</span>
+      <p>天马板的 LED0/LED1 是<strong>低电平点亮</strong>（共阳思路）。如果你拿这套「写 0 亮」的习惯去点共阴数码管，上电默认全灭、写 0 全亮——看起来就像「段码全错」。先确认极性，再谈段码。</p>
+    </div>
+
+    <div class="callout tip reveal">
+      <span class="ct">购买时怎么选</span>
+      <p>共阴、共阳都能用，代码只差一次按位取反。给 MCU 直驱时<strong>共阴更省心</strong>：熄灭就是 0，上电瞬间不会乱闪；共阳的空闲电平是 1，复位期间容易短暂点亮，介意的话加下拉或选共阴。</p>
+    </div>
+  </div>
+</section>
+
+<section id="code">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">03</div>
+      <div class="section-title">
+        <p class="kicker">把一个字压进一个字节</p>
+        <h2>段码：bit 与段的映射</h2>
+        <p class="lead">段码不是什么「编码表魔法」，它只是把 8 段的开关状态按顺序塞进一个字节。约定好 <strong>bit0 = a、bit1 = b、……、bit6 = g、bit7 = dp</strong>，剩下的就是二进制转十六进制。</p>
+      </div>
+    </div>
+
+    <h3>从一幅画推出一个字节</h3>
+    <p>以「0」为例：点亮 a、b、c、d、e、f 六段，熄灭 g 和 dp。按位从高到低写出来：</p>
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">推导过程 · 0 与 1</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>显示「0」：a b c d e f 亮，g dp 灭
+  dp  g  f  e  d  c  b  a
+   0  0  1  1  1  1  1  1   ->  0b0011 1111  =  0x3F
+
+显示「1」：b c 亮，其余灭
+  dp  g  f  e  d  c  b  a
+   0  0  0  0  0  1  1  0   ->  0b0000 0110  =  0x06
+
+显示「E」：a d e f g 亮
+  dp  g  f  e  d  c  b  a
+   0  1  1  1  1  0  0  1   ->  0b0111 1001  =  0x79</code></pre>
+    </div>
+    <p class="code-note"><b>bit 权重：</b>dp=128、g=64、f=32、e=16、d=8、c=4、b=2、a=1。凑数字时直接把亮的段权值相加，再写成十六进制，比背表可靠。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>bit7</th><th>bit6</th><th>bit5</th><th>bit4</th><th>bit3</th><th>bit2</th><th>bit1</th><th>bit0</th></tr></thead>
+        <tbody>
+          <tr><td class="center">dp</td><td class="center">g</td><td class="center">f</td><td class="center">e</td><td class="center">d</td><td class="center">c</td><td class="center">b</td><td class="center">a</td></tr>
+          <tr><td class="center num">128</td><td class="center num">64</td><td class="center num">32</td><td class="center num">16</td><td class="center num">8</td><td class="center num">4</td><td class="center num">2</td><td class="center num">1</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>动手玩：段码实验室</h3>
+    <p>下面这个数码管是真的「可点」的：点任意一段切换亮灭，右边的字节、二进制和 bit 表实时重算。切换共阴/共阳，观察同一幅画的段码如何整体取反。</p>
+
+    <div class="sim reveal" id="seg-lab">
+      <div class="sim-head">
+        <b>段码实验室</b>
+        <span class="hint">点段或选数字 · 字节实时重算</span>
+        <div class="spacer"></div>
+        <div class="mode-tabs" id="polarity-tabs" role="tablist" aria-label="极性切换">
+          <button data-p="cc" class="active" type="button">共阴</button>
+          <button data-p="ca" type="button">共阳</button>
+        </div>
+      </div>
+      <div class="sim-body">
+        <div class="sim-left">
+          <div class="digit-panel-wrap">
+            <div class="digit-panel"><div class="digit-slot" id="seg-big"></div></div>
+          </div>
+          <span class="digit-caption">点任意一段试试：灭变亮、亮变灭</span>
+        </div>
+        <div class="sim-right">
+          <h4>选一个数字</h4>
+          <div class="preset-row" id="digit-presets"></div>
+          <h4>写进 GPIO 的字节</h4>
+          <div class="bit-row" id="bit-row"></div>
+          <div class="readout">
+            <div><span class="k">十六进制</span><span class="v" id="hex-v">0x3F</span></div>
+            <div><span class="k">二进制</span><span class="v" id="bin-v">0b0011 1111</span></div>
+            <div><span class="k">点亮段</span><span class="v" id="seg-v">a b c d e f</span></div>
+          </div>
+          <p class="sim-note" id="seg-note">共阴：字节里写 1 的位，对应的段点亮。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="callout tip reveal">
+      <span class="ct">共阳只是取反</span>
+      <p>共阳段码 = <code>(uint8_t)~共阴段码</code>。「0」的共阴码是 <code>0x3F</code>，共阳码就是 <code>0xC0</code>。写代码时只维护一张共阴表，需要时取反即可——<strong>不要手抄两张表</strong>，抄错一个 bit 就是一个乱码数字。</p>
+    </div>
+
+    <h3>代码里的段码表</h3>
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">SMG.c · 段码表</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>/* 共阴段码表 0~9：bit0~bit6 = a~g，bit7 = dp */
+static const uint8_t SMG_Code[10] = {
+    0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F
+};</code></pre>
+    </div>
+    <p class="code-note"><b>为什么加 const：</b>这张表永远不变，放进 Flash（.rodata）不占 RAM；STM32F407 的 1MB Flash 随便放，RAM 只有 192KB 才该省。</p>
+
+    <h3>0~9 的段码速查（先混个眼熟，全文末尾有完整版）</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>数字</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th></tr></thead>
+        <tbody>
+          <tr><td>共阴</td><td class="num">3F</td><td class="num">06</td><td class="num">5B</td><td class="num">4F</td><td class="num">66</td><td class="num">6D</td><td class="num">7D</td><td class="num">07</td><td class="num">7F</td><td class="num">6F</td></tr>
+          <tr><td>共阳</td><td class="num">C0</td><td class="num">F9</td><td class="num">A4</td><td class="num">B0</td><td class="num">99</td><td class="num">92</td><td class="num">82</td><td class="num">F8</td><td class="num">80</td><td class="num">90</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout warn reveal">
+      <span class="ct">段序不一定和你想的一样</span>
+      <p>不同厂家、不同模块的引脚顺序可能完全不同（有的 a 在左边第一脚，有的 dp 在中间）。上电后先写 <code>0x01</code>：只亮哪一段，就把那一段记成 a；再写 <code>0x02</code> 记 b……<strong>用 10 分钟标定一次，比对着 Datasheet 猜半小时靠谱。</strong></p>
+    </div>
+  </div>
+</section>
+
+<section id="static">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">04</div>
+      <div class="section-title">
+        <p class="kicker">先点亮一位</p>
+        <h2>一位数码管：8 根线，静态直驱</h2>
+        <p class="lead">一位数码管是最简单的形态：8 个段脚接 8 个 GPIO，公共端接 GND（共阴），想显示什么就写什么段码。代码和你点 LED 几乎一模一样，只是从「1 个引脚」变成「8 个引脚一次写」。</p>
+      </div>
+    </div>
+
+    <figure class="figure reveal">
+      <div class="fig-scroll">
+        <svg viewBox="0 0 1080 536" role="img" aria-label="一位共阴数码管与 STM32 的接线图，每个段脚串 220 欧姆电阻">
+          <rect x="30" y="30" width="196" height="462" rx="14" class="svg-card"/>
+          <text x="128" y="64" text-anchor="middle" class="svg-ink" font-size="15" font-weight="700">STM32F407ZGT6</text>
+          <text x="128" y="84" text-anchor="middle" class="svg-muted" font-size="11.5">GPIO 推挽输出</text>
+          <g class="svg-mono-t" font-size="12" fill="#16211e" text-anchor="end">
+            <text x="206" y="150">PA0</text><text x="206" y="190">PA1</text><text x="206" y="230">PA2</text>
+            <text x="206" y="270">PA3</text><text x="206" y="310">PA4</text><text x="206" y="350">PA5</text>
+            <text x="206" y="390">PA6</text><text x="206" y="430">PA7</text><text x="206" y="476">GND</text>
+          </g>
+          <g class="svg-line-teal">
+            <line x1="210" y1="146" x2="330" y2="146"/><line x1="210" y1="186" x2="330" y2="186"/>
+            <line x1="210" y1="226" x2="330" y2="226"/><line x1="210" y1="266" x2="330" y2="266"/>
+            <line x1="210" y1="306" x2="330" y2="306"/><line x1="210" y1="346" x2="330" y2="346"/>
+            <line x1="210" y1="386" x2="330" y2="386"/><line x1="210" y1="426" x2="330" y2="426"/>
+          </g>
+          <g fill="#f8eccb" stroke="#c7bda9">
+            <rect x="330" y="132" width="86" height="28" rx="6"/><rect x="330" y="172" width="86" height="28" rx="6"/>
+            <rect x="330" y="212" width="86" height="28" rx="6"/><rect x="330" y="252" width="86" height="28" rx="6"/>
+            <rect x="330" y="292" width="86" height="28" rx="6"/><rect x="330" y="332" width="86" height="28" rx="6"/>
+            <rect x="330" y="372" width="86" height="28" rx="6"/><rect x="330" y="412" width="86" height="28" rx="6"/>
+          </g>
+          <g class="svg-orange svg-mono-t" font-size="10.5" text-anchor="middle" font-weight="700">
+            <text x="373" y="150">220Ω</text><text x="373" y="190">220Ω</text><text x="373" y="230">220Ω</text><text x="373" y="270">220Ω</text>
+            <text x="373" y="310">220Ω</text><text x="373" y="350">220Ω</text><text x="373" y="390">220Ω</text><text x="373" y="430">220Ω</text>
+          </g>
+          <g class="svg-line-teal">
+            <line x1="416" y1="146" x2="600" y2="146"/><line x1="416" y1="186" x2="600" y2="186"/>
+            <line x1="416" y1="226" x2="600" y2="226"/><line x1="416" y1="266" x2="600" y2="266"/>
+            <line x1="416" y1="306" x2="600" y2="306"/><line x1="416" y1="346" x2="600" y2="346"/>
+            <line x1="416" y1="386" x2="600" y2="386"/><line x1="416" y1="426" x2="600" y2="426"/>
+          </g>
+          <rect x="600" y="70" width="360" height="390" rx="16" fill="#140f0c" stroke="#3a2f27" stroke-width="1.5"/>
+          <text x="780" y="102" text-anchor="middle" fill="#e8d9cb" font-size="14" font-weight="700" class="svg-text">1 位共阴数码管</text>
+          <g font-family="Cascadia Code, Consolas, monospace" font-size="11.5" fill="#ffb393">
+            <text x="614" y="150">a</text><text x="614" y="190">b</text><text x="614" y="230">c</text>
+            <text x="614" y="270">d</text><text x="614" y="310">e</text><text x="614" y="350">f</text>
+            <text x="614" y="390">g</text><text x="614" y="430">dp</text>
+          </g>
+          <g>
+            <rect x="668" y="118" width="96" height="14" rx="6" fill="#ff6b3d"/>
+            <rect x="654" y="134" width="14" height="82" rx="6" fill="#ff6b3d"/>
+            <rect x="764" y="134" width="14" height="82" rx="6" fill="#ff6b3d"/>
+            <rect x="668" y="218" width="96" height="14" rx="6" fill="#ff6b3d"/>
+            <rect x="654" y="234" width="14" height="82" rx="6" fill="#ff6b3d"/>
+            <rect x="764" y="234" width="14" height="82" rx="6" fill="#ff6b3d"/>
+            <rect x="668" y="318" width="96" height="14" rx="6" fill="#ff6b3d"/>
+            <circle cx="792" cy="336" r="8" fill="#ff6b3d"/>
+          </g>
+          <text x="780" y="402" text-anchor="middle" fill="#8a7b6d" font-size="11">段序以模块丝印为准</text>
+          <g class="svg-line-teal"><line x1="600" y1="472" x2="520" y2="472"/></g>
+          <line x1="210" y1="472" x2="520" y2="472" class="svg-line-teal"/>
+          <circle cx="520" cy="472" r="4.5" fill="#0f766e"/>
+          <g stroke="#0f766e" stroke-width="2.4" fill="none">
+            <line x1="494" y1="496" x2="546" y2="496"/>
+            <line x1="504" y1="506" x2="536" y2="506"/>
+            <line x1="514" y1="516" x2="526" y2="516"/>
+            <line x1="520" y1="472" x2="520" y2="496"/>
+          </g>
+          <text x="560" y="492" class="svg-muted" font-size="11.5">公共端 COM → GND</text>
+          <text x="560" y="518" class="svg-muted" font-size="11.5">每位都要串限流电阻，别把 8 段直接怼到 3.3V</text>
+        </svg>
+      </div>
+      <figcaption><b>图 3</b>　一位共阴数码管静态驱动接线：8 个段脚经 220Ω 限流电阻接 PA0~PA7，公共端接 GND。换成共阳时，公共端改接 3.3V，段码整体取反。</figcaption>
+    </figure>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>信号</th><th>接到</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>段 a ~ g、dp</td><td>PA0 ~ PA7</td><td>顺序按你的接线来，段序与代码映射保持一致即可</td></tr>
+          <tr><td>公共端 COM</td><td>GND</td><td>共阴；共阳则接 3.3V</td></tr>
+          <tr><td>限流电阻</td><td>每段一个 220Ω</td><td>8 个，串在段脚与数码管之间</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout reveal">
+      <span class="ct">工程怎么组织</span>
+      <p>照 LED 例程的习惯，在 <code>标准库开发F407</code> 的工程里新建 <code>Hardware/SMG.c</code> 与 <code>Hardware/SMG.h</code>，Keil 里右键 <b>Add Existing Files to Group</b> 把它们加进工程，再把 <code>Hardware</code> 路径加进 <b>C/C++ → Include Paths</b>。<strong>业务代码只写在 main.c，驱动细节全在 SMG.c。</strong></p>
+    </div>
+
+    <h3>代码：一位版</h3>
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">Hardware/SMG.c · 一位静态驱动</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>#include "stm32f4xx.h"
+
+/* 一位共阴数码管：PA0~PA7 -> a b c d e f g dp */
+#define SEG_PORT    GPIOA
+#define SEG_PINS    (GPIO_Pin_0 | GPIO_Pin_1 | GPIO_Pin_2 | GPIO_Pin_3 | \
+                     GPIO_Pin_4 | GPIO_Pin_5 | GPIO_Pin_6 | GPIO_Pin_7)
+
+/* 共阴段码表 0~9 */
+static const uint8_t SMG_Code[10] = {
+    0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F
+};
+
+void SEG_Init(void)
+{
+    GPIO_InitTypeDef GPIO_InitStructure;
+
+    RCC_AHB1PeriphClockCmd(RCC_AHB1Periph_GPIOA, ENABLE);   /* 开 GPIOA 时钟 */
+
+    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_OUT;          /* 普通输出 */
+    GPIO_InitStructure.GPIO_OType = GPIO_OType_PP;          /* 推挽 */
+    GPIO_InitStructure.GPIO_PuPd  = GPIO_PuPd_UP;           /* 上拉，与 LED 例程一致 */
+    GPIO_InitStructure.GPIO_Speed = GPIO_Speed_100MHz;
+    GPIO_InitStructure.GPIO_Pin   = SEG_PINS;
+    GPIO_Init(SEG_PORT, &GPIO_InitStructure);
+
+    GPIO_ResetBits(SEG_PORT, SEG_PINS);   /* 共阴：全低 = 全灭 */
+}
+
+/* 输出一个段码：8 个段脚一次原子写入 */
+void SEG_Show(uint8_t code)
+{
+    SEG_PORT->BSRR = (uint32_t)code                      /* 低 16 位写 1：置高 */
+                   | ((uint32_t)(uint8_t)(~code) &lt;&lt; 16); /* 高 16 位写 1：拉低 */
+}
+
+void Delay_ms(uint32_t ms)   /* 粗略延时，仅演示；精确计时用 08 节的定时器 */
+{
+    while (ms--)
+    {
+        for (volatile uint32_t i = 0; i &lt; 28000; i++)
+        {
+        }
+    }
+}
+
+int main(void)
+{
+    SEG_Init();
+
+    while (1)
+    {
+        for (uint8_t n = 0; n &lt; 10; n++)
+        {
+            SEG_Show(SMG_Code[n]);
+            Delay_ms(500);
+        }
+    }
+}</code></pre>
+    </div>
+    <p class="code-note"><b>依赖：</b><code>uint8_t</code> / <code>uint32_t</code> 由 <code>stm32f4xx.h</code> 引入，无需额外头文件。工程模板直接用 <code>标准库开发F407\3-0 库函数模板创建</code> 即可。</p>
+
+    <div class="callout tip reveal">
+      <span class="ct">为什么用 BSRR 而不是 8 次 GPIO_WriteBit</span>
+      <p><code>GPIOx-&gt;BSRR</code> 一次写 32 位：低 16 位写 1 把对应脚置高，高 16 位写 1 把对应脚拉低，<strong>同一时刻生效、不会出现中间态</strong>。以 <code>code = 0x06</code> 为例，实际写入 <code>0xF9000006</code>：低半字让 b、c 变高，高半字让其余 6 脚变低。8 次 <code>GPIO_WriteBit</code> 会先被看到「上一段还没灭、下一段已亮」的瞬间，刷新快时就是轻微鬼影。</p>
+    </div>
+
+    <div class="callout reveal">
+      <span class="ct">电流先心里有数</span>
+      <p>红灯 Vf 约 1.8~2.0V，3.3V 供电、220Ω 限流，每段约 <b>(3.3−2.0)/220 ≈ 6mA</b>；显示「8」时 8 段同时亮 ≈ 47mA。<strong>总电流在 F407 的承受范围内，但也不富余</strong>——四位数码管动态扫描时，瞬时电流会翻几倍，09 节专门算这笔账。</p>
+    </div>
+  </div>
+</section>
+
+<section id="multi">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">05</div>
+      <div class="section-title">
+        <p class="kicker">省线的艺术</p>
+        <h2>多位数码管：段线共用，位线独立</h2>
+        <p class="lead">如果四位都用静态驱动，需要 4×8 = 32 根段线加 4 根公共线，一共 36 根——比很多封装的引脚还多。厂家于是把 <strong>4 位的同名段全部并联</strong>，只保留 4 根各自独立的公共端：段线共用 8 根，位线 4 根，一共 12 根搞定。</p>
+      </div>
+    </div>
+
+    <figure class="figure reveal">
+      <div class="fig-scroll">
+        <svg viewBox="0 0 1080 560" role="img" aria-label="四位数码管内部结构：段总线并联 4 位，位选独立控制每个公共端">
+          <defs>
+            <marker id="arrBus" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0 0 L10 5 L0 10 z" fill="#0f766e"/>
+            </marker>
+          </defs>
+          <rect x="36" y="40" width="210" height="92" rx="12" class="svg-card"/>
+          <text x="141" y="72" text-anchor="middle" class="svg-ink" font-size="14.5" font-weight="700">STM32 · 段总线</text>
+          <text x="141" y="96" text-anchor="middle" class="svg-muted svg-mono-t" font-size="11.5">PA0~PA7 → a b c d e f g dp</text>
+          <text x="141" y="116" text-anchor="middle" class="svg-muted" font-size="11">8 根线，灌到 4 位</text>
+          <line x1="246" y1="86" x2="1010" y2="86" stroke="#c7bda9" stroke-width="5"/>
+          <line x1="246" y1="80" x2="1010" y2="80" class="svg-line-teal"/>
+          <line x1="246" y1="92" x2="1010" y2="92" class="svg-line-teal"/>
+          <text x="620" y="70" text-anchor="middle" class="svg-teal" font-size="12">a~g、dp 全部并联（8 根段线）</text>
+
+          <!-- 4 个位 -->
+          <g>
+            <!-- DIG1 -->
+            <line x1="330" y1="92" x2="330" y2="180" class="svg-dash"/>
+            <rect x="272" y="180" width="116" height="190" rx="12" fill="#140f0c" stroke="#3a2f27" stroke-width="1.5"/>
+            <text x="330" y="206" text-anchor="middle" fill="#ffb393" font-size="11.5" font-family="Cascadia Code, Consolas, monospace">DIG1</text>
+            <g fill="#ff6b3d">
+              <rect x="296" y="220" width="42" height="8" rx="4"/><rect x="288" y="230" width="8" height="38" rx="4"/>
+              <rect x="338" y="230" width="8" height="38" rx="4"/><rect x="296" y="270" width="42" height="8" rx="4"/>
+              <rect x="288" y="280" width="8" height="38" rx="4"/><rect x="338" y="280" width="8" height="38" rx="4"/>
+              <rect x="296" y="320" width="42" height="8" rx="4"/>
+            </g>
+            <line x1="330" y1="370" x2="330" y2="414" class="svg-line-teal"/>
+            <!-- DIG2 -->
+            <line x1="500" y1="92" x2="500" y2="180" class="svg-dash"/>
+            <rect x="442" y="180" width="116" height="190" rx="12" fill="#140f0c" stroke="#3a2f27" stroke-width="1.5"/>
+            <text x="500" y="206" text-anchor="middle" fill="#ffb393" font-size="11.5" font-family="Cascadia Code, Consolas, monospace">DIG2</text>
+            <g fill="#ff6b3d">
+              <rect x="466" y="220" width="42" height="8" rx="4"/><rect x="458" y="230" width="8" height="38" rx="4"/>
+              <rect x="508" y="230" width="8" height="38" rx="4"/><rect x="466" y="270" width="42" height="8" rx="4"/>
+              <rect x="458" y="280" width="8" height="38" rx="4"/><rect x="508" y="280" width="8" height="38" rx="4"/>
+              <rect x="466" y="320" width="42" height="8" rx="4"/>
+            </g>
+            <line x1="500" y1="370" x2="500" y2="414" class="svg-line-teal"/>
+            <!-- DIG3 -->
+            <line x1="670" y1="92" x2="670" y2="180" class="svg-dash"/>
+            <rect x="612" y="180" width="116" height="190" rx="12" fill="#140f0c" stroke="#3a2f27" stroke-width="1.5"/>
+            <text x="670" y="206" text-anchor="middle" fill="#ffb393" font-size="11.5" font-family="Cascadia Code, Consolas, monospace">DIG3</text>
+            <g fill="#ff6b3d">
+              <rect x="636" y="220" width="42" height="8" rx="4"/><rect x="628" y="230" width="8" height="38" rx="4"/>
+              <rect x="678" y="230" width="8" height="38" rx="4"/><rect x="636" y="270" width="42" height="8" rx="4"/>
+              <rect x="628" y="280" width="8" height="38" rx="4"/><rect x="678" y="280" width="8" height="38" rx="4"/>
+              <rect x="636" y="320" width="42" height="8" rx="4"/>
+            </g>
+            <line x1="670" y1="370" x2="670" y2="414" class="svg-line-teal"/>
+            <!-- DIG4 -->
+            <line x1="840" y1="92" x2="840" y2="180" class="svg-dash"/>
+            <rect x="782" y="180" width="116" height="190" rx="12" fill="#140f0c" stroke="#3a2f27" stroke-width="1.5"/>
+            <text x="840" y="206" text-anchor="middle" fill="#ffb393" font-size="11.5" font-family="Cascadia Code, Consolas, monospace">DIG4</text>
+            <g fill="#ff6b3d">
+              <rect x="806" y="220" width="42" height="8" rx="4"/><rect x="798" y="230" width="8" height="38" rx="4"/>
+              <rect x="848" y="230" width="8" height="38" rx="4"/><rect x="806" y="270" width="42" height="8" rx="4"/>
+              <rect x="798" y="280" width="8" height="38" rx="4"/><rect x="848" y="280" width="8" height="38" rx="4"/>
+              <rect x="806" y="320" width="42" height="8" rx="4"/>
+            </g>
+            <line x1="840" y1="370" x2="840" y2="414" class="svg-line-teal"/>
+          </g>
+
+          <!-- NPN 开关 -->
+          <g>
+            <rect x="300" y="414" width="60" height="34" rx="7" class="svg-panel"/>
+            <text x="330" y="436" text-anchor="middle" class="svg-ink svg-mono-t" font-size="11" font-weight="700">NPN</text>
+            <rect x="470" y="414" width="60" height="34" rx="7" class="svg-panel"/>
+            <text x="500" y="436" text-anchor="middle" class="svg-ink svg-mono-t" font-size="11" font-weight="700">NPN</text>
+            <rect x="640" y="414" width="60" height="34" rx="7" class="svg-panel"/>
+            <text x="670" y="436" text-anchor="middle" class="svg-ink svg-mono-t" font-size="11" font-weight="700">NPN</text>
+            <rect x="810" y="414" width="60" height="34" rx="7" class="svg-panel"/>
+            <text x="840" y="436" text-anchor="middle" class="svg-ink svg-mono-t" font-size="11" font-weight="700">NPN</text>
+            <g class="svg-line-teal">
+              <line x1="330" y1="448" x2="330" y2="512"/><line x1="500" y1="448" x2="500" y2="512"/>
+              <line x1="670" y1="448" x2="670" y2="512"/><line x1="840" y1="448" x2="840" y2="512"/>
+            </g>
+            <line x1="330" y1="512" x2="840" y2="512" class="svg-line-teal"/>
+            <g stroke="#0f766e" stroke-width="2.2" fill="none">
+              <line x1="564" y1="522" x2="606" y2="522"/>
+              <line x1="572" y1="531" x2="598" y2="531"/>
+              <line x1="578" y1="540" x2="592" y2="540"/>
+              <line x1="585" y1="512" x2="585" y2="522"/>
+            </g>
+            <text x="610" y="528" class="svg-muted" font-size="11">公共端经三极管接地（共阴）</text>
+          </g>
+
+          <rect x="36" y="430" width="196" height="92" rx="12" class="svg-card"/>
+          <text x="134" y="462" text-anchor="middle" class="svg-ink" font-size="13.5" font-weight="700">位选控制</text>
+          <text x="134" y="484" text-anchor="middle" class="svg-muted svg-mono-t" font-size="11">PB0~PB3 → DIG1~DIG4</text>
+          <text x="134" y="504" text-anchor="middle" class="svg-muted" font-size="10.5">写 1 导通，这一位才亮</text>
+          <g class="svg-dash" stroke="#0f766e">
+            <line x1="232" y1="452" x2="300" y2="452"/>
+            <line x1="232" y1="452" x2="470" y2="452"/>
+            <line x1="232" y1="452" x2="640" y2="452"/>
+            <line x1="232" y1="452" x2="810" y2="452"/>
+          </g>
+          <text x="920" y="220" class="svg-muted" font-size="12">每一时刻</text>
+          <text x="920" y="246" class="svg-ink" font-size="14" font-weight="700">只有 1 位</text>
+          <text x="920" y="270" class="svg-ink" font-size="14" font-weight="700">的开关导通</text>
+          <text x="920" y="300" class="svg-muted" font-size="11.5">所以同一时刻</text>
+          <text x="920" y="318" class="svg-muted" font-size="11.5">只亮一位，</text>
+          <text x="920" y="336" class="svg-muted" font-size="11.5">四位轮流来。</text>
+        </svg>
+      </div>
+      <figcaption><b>图 4</b>　四位数码管内部：a~g、dp 八根段线全并联，4 个公共端各自经三极管（或模块内置驱动）接 GND。位选一次只能打开一位。</figcaption>
+    </figure>
+
+    <h3>引脚账本</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>方案</th><th>段线</th><th>公共线</th><th>合计</th><th>备注</th></tr></thead>
+        <tbody>
+          <tr><td>1 位静态</td><td>8</td><td>1</td><td class="num">9</td><td>公共端接死 GND/VCC，不占 GPIO</td></tr>
+          <tr><td>4 位静态</td><td>4 × 8 = 32</td><td>4</td><td class="num">36</td><td>不现实，仅作对照</td></tr>
+          <tr><td><b>4 位扫描</b></td><td>8</td><td>4</td><td class="num">12</td><td>本文方案：PA0~PA7 + PB0~PB3</td></tr>
+          <tr><td>8 位扫描</td><td>8</td><td>8</td><td class="num">16</td><td>位线多 4 根，思路完全一样</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>位选要过的电流，比段选大得多</h3>
+    <p>段脚只管一段 LED；<strong>位选脚管的是这一位 8 段的总电流</strong>。显示「8」时瞬时约 50mA，远超 F407 单脚约 20mA 的工程红线。所以位选通常不直接用 GPIO 拉，而是用 GPIO 驱动一颗 <strong>NPN 三极管（如 S8050，低边开关）</strong>：基极串 1kΩ 电阻，集电极接数码管公共阴极，发射极接地。GPIO 写 1 → 三极管饱和 → 这一位接地 → 亮。</p>
+
+    <div class="grid grid-2">
+      <div class="card teal reveal">
+        <span class="tag teal">共阴 + NPN</span>
+        <h4>低边开关（本文采用）</h4>
+        <p>GPIO → 1kΩ → 基极；集电极接公共阴极；发射极接地。位选写 <b>1</b> 导通。模块若已集成三极管/驱动芯片，直接把位线接 GPIO 即可，但要看模块原理图确认有效电平。</p>
+      </div>
+      <div class="card orange reveal">
+        <span class="tag orange">共阳 + PNP</span>
+        <h4>高边开关</h4>
+        <p>公共阳极经 PNP（如 S8550）接 VCC，基极由 GPIO 经电阻驱动，位选写 <b>0</b> 导通。共阳模块常见这种结构，逻辑与共阴相反。</p>
+      </div>
+    </div>
+
+    <h3>代码：多位版驱动</h3>
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">Hardware/SMG.h</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>#ifndef __SMG_H
+#define __SMG_H
+
+#include "stm32f4xx.h"
+
+/* ---------- 段选：PA0~PA7 -> a b c d e f g dp ---------- */
+#define SMG_SEG_RCC     RCC_AHB1Periph_GPIOA
+#define SMG_SEG_PORT    GPIOA
+#define SMG_SEG_PINS    (GPIO_Pin_0 | GPIO_Pin_1 | GPIO_Pin_2 | GPIO_Pin_3 | \
+                         GPIO_Pin_4 | GPIO_Pin_5 | GPIO_Pin_6 | GPIO_Pin_7)
+
+/* ---------- 位选：PB0~PB3 -> DIG1~DIG4（经 NPN 低边开关） ---------- */
+#define SMG_DIG_RCC     RCC_AHB1Periph_GPIOB
+#define SMG_DIG_PORT    GPIOB
+#define DIG1_PIN        GPIO_Pin_0
+#define DIG2_PIN        GPIO_Pin_1
+#define DIG3_PIN        GPIO_Pin_2
+#define DIG4_PIN        GPIO_Pin_3
+#define SMG_DIG_PINS    (DIG1_PIN | DIG2_PIN | DIG3_PIN | DIG4_PIN)
+
+void SMG_Init(void);
+void SMG_SetNumber(uint16_t num);
+void SMG_ShowDigit(uint8_t pos, uint8_t code);
+void SMG_Scan(void);
+
+#endif</code></pre>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">Hardware/SMG.c · 初始化与扫描</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>#include "SMG.h"
+
+/* 共阴段码表 0~9：bit0~bit6 = a~g，bit7 = dp */
+static const uint8_t SMG_Code[10] = {
+    0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F
+};
+
+/* 4 位显示缓存：存的是段码，不是数字 */
+static uint8_t SMG_Buf[4] = {0x3F, 0x3F, 0x3F, 0x3F};
+static uint8_t SMG_Pos = 0;   /* 当前扫描到第几位 */
+
+void SMG_Init(void)
+{
+    GPIO_InitTypeDef GPIO_InitStructure;
+
+    RCC_AHB1PeriphClockCmd(SMG_SEG_RCC | SMG_DIG_RCC, ENABLE);
+
+    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_OUT;
+    GPIO_InitStructure.GPIO_OType = GPIO_OType_PP;
+    GPIO_InitStructure.GPIO_PuPd  = GPIO_PuPd_UP;
+    GPIO_InitStructure.GPIO_Speed = GPIO_Speed_100MHz;
+
+    GPIO_InitStructure.GPIO_Pin = SMG_SEG_PINS;
+    GPIO_Init(SMG_SEG_PORT, &amp;GPIO_InitStructure);
+
+    GPIO_InitStructure.GPIO_Pin = SMG_DIG_PINS;
+    GPIO_Init(SMG_DIG_PORT, &amp;GPIO_InitStructure);
+
+    GPIO_ResetBits(SMG_SEG_PORT, SMG_SEG_PINS);   /* 段全灭（共阴） */
+    GPIO_ResetBits(SMG_DIG_PORT, SMG_DIG_PINS);   /* 位选全关 */
+}
+
+/* 显示一位：pos = 0~3，code = 段码（PB0~PB3 必须连续，才能用移位算位线） */
+void SMG_ShowDigit(uint8_t pos, uint8_t code)
+{
+    GPIO_ResetBits(SMG_DIG_PORT, SMG_DIG_PINS);   /* ① 先关位选：消影 */
+
+    SMG_SEG_PORT->BSRR = (uint32_t)code                 /* ② 低 16 位写 1：段脚置高 */
+                       | ((uint32_t)(uint8_t)(~code) &lt;&lt; 16); /*    高 16 位写 1：段脚拉低 */
+
+    GPIO_SetBits(SMG_DIG_PORT, (uint16_t)(DIG1_PIN &lt;&lt; pos)); /* ③ 再开这一位 */
+}
+
+/* 每 1 ms 调用一次：轮流点亮 4 位 */
+void SMG_Scan(void)
+{
+    SMG_ShowDigit(SMG_Pos, SMG_Buf[SMG_Pos]);
+    SMG_Pos++;
+    if (SMG_Pos &gt;= 4)
+    {
+        SMG_Pos = 0;
+    }
+}
+
+/* 把 0~9999 拆成 4 位，转成段码放进缓存 */
+void SMG_SetNumber(uint16_t num)
+{
+    if (num &gt; 9999)
+    {
+        num = 9999;
+    }
+
+    SMG_Buf[0] = SMG_Code[num / 1000 % 10];
+    SMG_Buf[1] = SMG_Code[num / 100  % 10];
+    SMG_Buf[2] = SMG_Code[num / 10   % 10];
+    SMG_Buf[3] = SMG_Code[num % 10];
+}</code></pre>
+    </div>
+
+    <div class="callout tip reveal">
+      <span class="ct">为什么要「显示缓存」</span>
+      <p><code>SMG_SetNumber()</code> 把数字拆成段码存进 <code>SMG_Buf[4]</code>，扫描函数只认缓存。这样业务层（main）和显示层（中断）<strong>通过一个 4 字节数组解耦</strong>：main 想换数字随时改缓存，中断只管一位一位往外送，互不阻塞。这是嵌入式里最小号的「显存」。</p>
+    </div>
+
+    <div class="callout warn reveal">
+      <span class="ct">位选移位的前提</span>
+      <p><code>DIG1_PIN &lt;&lt; pos</code> 能用，是因为 PB0~PB3 连续排列。如果你把位选改成 PB5、PB7、PB9、PB11，移位就错了，得换成查表：<code>static const uint16_t DIG_Pin[4] = {GPIO_Pin_5, GPIO_Pin_7, ...};</code> 再用 <code>DIG_Pin[pos]</code>。</p>
+    </div>
+  </div>
+</section>
+
+<section id="scan">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">06</div>
+      <div class="section-title">
+        <p class="kicker">用时间换引脚</p>
+        <h2>动态扫描：四位轮流亮，人眼负责缝合</h2>
+        <p class="lead">段线共用以后，同一时刻只能点亮一位——这本来是个缺点。<strong>但人眼有「视觉暂留」</strong>：只要每一位都以足够快的节奏反复点亮，大脑就会把四次闪光拼成一幅完整的画面。扫描做的事情，就是让「轮流」快到看不出来。</p>
+      </div>
+    </div>
+
+    <figure class="figure reveal">
+      <div class="fig-scroll">
+        <svg viewBox="0 0 1080 400" role="img" aria-label="四位数码管扫描时序：四位各亮 1 毫秒，整屏 4 毫秒刷新一次">
+          <g font-family="Microsoft YaHei, sans-serif">
+            <text x="100" y="36" class="svg-ink" font-size="14" font-weight="700">位选时序：每位导通 1 ms，4 位一轮 = 4 ms</text>
+            <g font-family="Cascadia Code, Consolas, monospace" font-size="12" fill="#2b3833">
+              <text x="84" y="88" text-anchor="end">DIG1</text>
+              <text x="84" y="134" text-anchor="end">DIG2</text>
+              <text x="84" y="180" text-anchor="end">DIG3</text>
+              <text x="84" y="226" text-anchor="end">DIG4</text>
+            </g>
+          </g>
+          <g fill="#f8f4eb" stroke="#ddd5c6">
+            <rect x="100" y="70" width="920" height="26" rx="5"/>
+            <rect x="100" y="116" width="920" height="26" rx="5"/>
+            <rect x="100" y="162" width="920" height="26" rx="5"/>
+            <rect x="100" y="208" width="920" height="26" rx="5"/>
+          </g>
+          <g fill="#0f766e">
+            <rect x="100" y="70" width="112" height="26" rx="5"/><rect x="560" y="70" width="112" height="26" rx="5"/>
+            <rect x="215" y="116" width="112" height="26" rx="5"/><rect x="675" y="116" width="112" height="26" rx="5"/>
+            <rect x="330" y="162" width="112" height="26" rx="5"/><rect x="790" y="162" width="112" height="26" rx="5"/>
+            <rect x="445" y="208" width="112" height="26" rx="5"/><rect x="905" y="208" width="112" height="26" rx="5"/>
+          </g>
+          <g font-family="Cascadia Code, Consolas, monospace" font-size="10.5" fill="#fff">
+            <text x="156" y="88" text-anchor="middle">1 ms</text>
+            <text x="271" y="134" text-anchor="middle">1 ms</text>
+            <text x="386" y="180" text-anchor="middle">1 ms</text>
+            <text x="501" y="226" text-anchor="middle">1 ms</text>
+          </g>
+          <line x1="100" y1="262" x2="1020" y2="262" class="svg-line"/>
+          <g class="svg-mono-t" font-size="10.5" fill="#64716b" text-anchor="middle">
+            <line x1="100" y1="262" x2="100" y2="268" stroke="#b9ad99"/><text x="100" y="284">0</text>
+            <line x1="215" y1="262" x2="215" y2="268" stroke="#b9ad99"/><text x="215" y="284">1</text>
+            <line x1="330" y1="262" x2="330" y2="268" stroke="#b9ad99"/><text x="330" y="284">2</text>
+            <line x1="445" y1="262" x2="445" y2="268" stroke="#b9ad99"/><text x="445" y="284">3</text>
+            <line x1="560" y1="262" x2="560" y2="268" stroke="#b9ad99"/><text x="560" y="284">4</text>
+            <line x1="675" y1="262" x2="675" y2="268" stroke="#b9ad99"/><text x="675" y="284">5</text>
+            <line x1="790" y1="262" x2="790" y2="268" stroke="#b9ad99"/><text x="790" y="284">6</text>
+            <line x1="905" y1="262" x2="905" y2="268" stroke="#b9ad99"/><text x="905" y="284">7</text>
+            <line x1="1020" y1="262" x2="1020" y2="268" stroke="#b9ad99"/><text x="1020" y="284">8 ms</text>
+          </g>
+          <text x="560" y="322" text-anchor="middle" class="svg-ink" font-size="14" font-weight="700">整屏刷新周期 4 ms → 250 Hz</text>
+          <text x="560" y="348" text-anchor="middle" class="svg-muted" font-size="12">人眼看到的：四位仿佛同时亮着，各自显示自己的数字</text>
+          <text x="560" y="376" text-anchor="middle" class="svg-teal" font-size="13" font-weight="700" font-family="Cascadia Code, Consolas, monospace">1  2  3  4</text>
+        </svg>
+      </div>
+      <figcaption><b>图 5</b>　扫描时序：每位分到 1 ms 的时间片，4 ms 完成一轮。250 Hz 远高于人眼临界闪烁频率，看起来就是四位数同时点亮。</figcaption>
+    </figure>
+
+    <h3>动手玩：扫描实验室</h3>
+    <p>把「每位切换频率」从 1 Hz 慢慢拉大：先是逐位点名，然后明显闪烁，最后融合成一张稳定的四位数字。下方的位选波形也会从稀疏脉冲变成密不透风的条纹——你的代码运行的就是它。</p>
+
+    <div class="sim reveal" id="scan-lab">
+      <div class="sim-head">
+        <b>扫描实验室</b>
+        <span class="hint">拖动滑块改变每位切换频率</span>
+        <div class="spacer"></div>
+        <span class="hint">整屏刷新 = 切换频率 ÷ 4</span>
+      </div>
+      <div class="sim-body">
+        <div class="sim-left">
+          <div class="digit-panel-wrap">
+            <div class="digit-panel scan" id="scan-display"></div>
+          </div>
+          <div class="scan-verdict" id="scan-verdict">人眼融合：看起来四位同时亮着</div>
+        </div>
+        <div class="sim-right">
+          <h4>每位切换频率</h4>
+          <div class="slider-row">
+            <input type="range" id="scan-slider" min="0" max="1000" value="434" aria-label="每位切换频率">
+            <span class="val" id="scan-f">20 Hz</span>
+          </div>
+          <div class="scale-row"><span>1 Hz</span><span>10 Hz</span><span>100 Hz</span><span>1000 Hz</span></div>
+          <div class="sim-readout">
+            <div><span class="k">每位点亮时间</span><span class="v" id="scan-t">50 ms</span></div>
+            <div><span class="k">整屏刷新率</span><span class="v" id="scan-rate">5 Hz</span></div>
+            <div><span class="k">占空比</span><span class="v">1 / 4</span></div>
+          </div>
+          <h4>位选波形（最近 2 秒）</h4>
+          <div class="wave-wrap">
+            <canvas id="scan-wave" aria-label="四位位选线的切换波形"></canvas>
+            <div class="wave-note" id="scan-wave-note">四路轮流导通；频率越高，条纹越密。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="callout reveal">
+      <span class="ct">视觉暂留与「临界闪烁频率」</span>
+      <p>人眼对亮度的响应有几十毫秒的余晖；当闪烁频率低于约 <b>60~90 Hz</b>，你能直接看到「一亮一暗」。扫描四位时，<strong>看的是整屏刷新率（切换频率 ÷ 4）</strong>：每位 1 ms → 整屏 250 Hz，非常稳；每位 4 ms → 整屏只有 62.5 Hz，边缘会开始闪。工程上把整屏刷新率做到 <b>100 Hz 以上</b>就基本无忧。</p>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>位数</th><th>每位时间</th><th>整屏刷新率</th><th>结论</th></tr></thead>
+        <tbody>
+          <tr><td>2 位</td><td>1 ms</td><td class="num">500 Hz</td><td>非常宽裕</td></tr>
+          <tr><td><b>4 位</b></td><td><b>1 ms</b></td><td class="num">250 Hz</td><td><b>本文方案，稳定</b></td></tr>
+          <tr><td>8 位</td><td>1 ms</td><td class="num">125 Hz</td><td>可接受</td></tr>
+          <tr><td>8 位</td><td>2 ms</td><td class="num">62.5 Hz</td><td>偏慢，快速扫视可见闪烁</td></tr>
+        </tbody>
+      </table>
+      <p class="table-note">扫描时间片不必相等；但每位时间越短，整屏越稳，单段峰值电流要求也越高（见 09 节）。</p>
+    </div>
+
+    <div class="callout warn reveal">
+      <span class="ct">不要在 main 的 while(1) 里用 delay 扫描</span>
+      <p>如果写成「扫一位 → 延时 1 ms → 扫下一位」，主循环就被扫描绑死了：按键响应变慢、串口处理被推迟，任何一次耗时操作都会让数码管闪一下。<strong>把扫描放进定时器中断，主循环该干嘛干嘛</strong>——这是 08 节的内容。</p>
+    </div>
+  </div>
+</section>
+
+<section id="ghost">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">07</div>
+      <div class="section-title">
+        <p class="kicker">把画面擦干净再换下一张</p>
+        <h2>消影：为什么数字会「重影」</h2>
+        <p class="lead">动态扫描最常见的怪现象：数字本身没错，但每个数字背后都拖着一层别人的笔画。原因是<strong>切换位的瞬间，段总线上还留着上一位的段码</strong>——新的位一打开，先把旧字画了出来，等新段码追上，才恢复正确。这一闪而过的旧字，就是残影。</p>
+      </div>
+    </div>
+
+    <div class="steps">
+      <div class="step">
+        <div class="step-no">1</div>
+        <div class="step-body">
+          <h4>错误顺序：先开新位</h4>
+          <p>位选切到第 N 位的那一刻，段总线还停在第 N−1 位的段码上 → 第 N 位先把上一位的字「抄」了一遍。</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-no">2</div>
+        <div class="step-body">
+          <h4>等段码更新</h4>
+          <p>几个机器周期后新段码才送到段脚，第 N 位才显示正确内容。短暂的重叠在 250 Hz 下变成一层淡淡的「重影」。</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-no">3</div>
+        <div class="step-body">
+          <h4>正确顺序：关位选 → 送段码 → 开位选</h4>
+          <p>先把当前位关掉（整位瞬灭，人眼无感），趁黑把段码换成新值，再打开新位。旧段码在「黑屏」期间被消化，画面干净。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="sim reveal" id="ghost-lab">
+      <div class="sim-head">
+        <b>消影实验室</b>
+        <span class="hint">慢动作演示：每次只切换一位（显示 1234）</span>
+        <div class="spacer"></div>
+        <button class="btn ghost" id="ghost-pause" type="button">暂停</button>
+      </div>
+      <div class="sim-body">
+        <div class="sim-left">
+          <div class="digit-panel-wrap">
+            <div class="digit-panel" id="ghost-display"></div>
+          </div>
+          <div class="ghost-controls">
+            <div class="mode-tabs" id="blank-tabs">
+              <button data-b="1" class="active" type="button">消影：开</button>
+              <button data-b="0" type="button">消影：关</button>
+            </div>
+          </div>
+          <div class="ghost-status" id="ghost-status">正在扫描 DIG1……</div>
+        </div>
+        <div class="sim-right">
+          <h4>执行顺序</h4>
+          <div class="seq-row" id="ghost-seq"></div>
+          <h4>为什么会有残影</h4>
+          <p class="small muted">位选切换的那一刻，段总线上还留着上一位的段码。新位被打开时，会先把旧段码「借」过去显示几个微秒——在 250 Hz 的扫描里，这就变成肉眼可见的一层重影。消影只是在换位前插入一个「全黑」窗口，代价几乎为零。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">消影的三步 · 对应 SMG_ShowDigit()</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>void SMG_ShowDigit(uint8_t pos, uint8_t code)
+{
+    GPIO_ResetBits(SMG_DIG_PORT, SMG_DIG_PINS);   /* ① 关位选：整位瞬间熄灭 */
+
+    SMG_SEG_PORT-&gt;BSRR = (uint32_t)code                  /* ② 黑屏期间换段码 */
+                       | ((uint32_t)(uint8_t)(~code) &lt;&lt; 16);
+
+    GPIO_SetBits(SMG_DIG_PORT, (uint16_t)(DIG1_PIN &lt;&lt; pos)); /* ③ 开新位：此时段码已正确 */
+}</code></pre>
+    </div>
+
+    <div class="callout tip reveal">
+      <span class="ct">「消影」还有别的名字</span>
+      <p>英文叫 <b>blanking</b>，有的资料写「消隐」。做法不止一种：关位选、段码全 0、或者段码全 1（共阳），本质都是<strong>在换位期间确保没有一段亮着</strong>。用 595 扩展 IO 时同理——锁存和输出的先后顺序不对，照样出重影。</p>
+    </div>
+
+    <div class="callout warn reveal">
+      <span class="ct">残影 ≠ 段码错</span>
+      <p>如果每个数字本身是对的、只是背后多出淡笔画，几乎一定是消影顺序问题，不要急着改段码表。检验方法：把扫描频率临时降到 5 Hz 左右，肉眼就能看清「换位瞬间先显示旧字」的全过程——就像左边这个慢动作演示。</p>
+    </div>
+  </div>
+</section>
+
+<section id="tick">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">08</div>
+      <div class="section-title">
+        <p class="kicker">给扫描装一个心跳</p>
+        <h2>1 ms 时基：TIM3 中断里做扫描</h2>
+        <p class="lead">扫描需要严格、稳定的时间片。软件延时会被中断打断，主循环一忙就抖；<strong>硬件定时器中断是标准答案</strong>：TIM3 每 1 ms 触发一次，进中断只做一件事——点亮下一位。4 次中断就是一轮完整扫描。</p>
+      </div>
+    </div>
+
+    <h3>时钟从 168 MHz 走到 1 ms</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>环节</th><th>数值</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>SYSCLK</td><td class="num">168 MHz</td><td>模板 SystemInit 的默认主频</td></tr>
+          <tr><td>APB1 总线</td><td class="num">42 MHz</td><td>AHB 168 MHz ÷ 4</td></tr>
+          <tr><td>TIM3 时钟</td><td class="num">84 MHz</td><td>APB1 分频 ≠ 1 时，定时器时钟 ×2</td></tr>
+          <tr><td>预分频 PSC</td><td class="num">84 − 1</td><td>84 MHz ÷ 84 = 1 MHz，计数周期 1 µs</td></tr>
+          <tr><td>自动重装 ARR</td><td class="num">1000 − 1</td><td>1 MHz 数 1000 个周期 = 1 ms</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">Hardware/SMG.c · TIM3 初始化</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>void SMG_TimerInit(void)
+{
+    TIM_TimeBaseInitTypeDef TIM_TimeBaseInitStructure;
+    NVIC_InitTypeDef NVIC_InitStructure;
+
+    RCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM3, ENABLE);
+
+    TIM_TimeBaseInitStructure.TIM_Prescaler     = 84 - 1;      /* 84MHz → 1MHz 计数 */
+    TIM_TimeBaseInitStructure.TIM_Period        = 1000 - 1;    /* 数 1000 次 = 1ms */
+    TIM_TimeBaseInitStructure.TIM_CounterMode   = TIM_CounterMode_Up;
+    TIM_TimeBaseInitStructure.TIM_ClockDivision = TIM_CKD_DIV1;
+    TIM_TimeBaseInit(TIM3, &amp;TIM_TimeBaseInitStructure);
+
+    TIM_ITConfig(TIM3, TIM_IT_Update, ENABLE);                 /* 开更新中断 */
+
+    NVIC_InitStructure.NVIC_IRQChannel = TIM3_IRQn;
+    NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 1;
+    NVIC_InitStructure.NVIC_IRQChannelSubPriority = 1;
+    NVIC_InitStructure.NVIC_IRQChannelCmd = ENABLE;
+    NVIC_Init(&amp;NVIC_InitStructure);
+
+    TIM_Cmd(TIM3, ENABLE);                                     /* 启动定时器 */
+}</code></pre>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">User/stm32f4xx_it.c · 中断服务函数</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>#include "SMG.h"
+
+void TIM3_IRQHandler(void)
+{
+    if (TIM_GetITStatus(TIM3, TIM_IT_Update) != RESET)
+    {
+        SMG_Scan();                                    /* 只做一件事：扫下一位 */
+        TIM_ClearITPendingBit(TIM3, TIM_IT_Update);    /* 清标志，别忘 */
+    }
+}</code></pre>
+    </div>
+
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">User/main.c · 全部拼起来</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>#include "stm32f4xx.h"
+#include "SMG.h"
+
+int main(void)
+{
+    SMG_Init();            /* 段选 + 位选 GPIO */
+    SMG_TimerInit();       /* TIM3：1ms 中断开始扫描 */
+    SMG_SetNumber(1234);   /* 缓存里放 1234，显示交给中断 */
+
+    while (1)
+    {
+        /* 主循环空闲；以后加按键、串口、传感器都放在这里 */
+    }
+}</code></pre>
+    </div>
+
+    <div class="callout tip reveal">
+      <span class="ct">中断里只做扫描</span>
+      <p>1 ms 一次的中断，每次只执行十几条指令，CPU 占用不到 1%。但如果你在中断里做串口打印、跑 delay、甚至只是多算几十行浮点，<strong>扫描就会被拉长，画面开始闪</strong>。复杂逻辑放主循环，通过 <code>volatile</code> 标志位或显示缓存和中断交流。</p>
+    </div>
+
+    <div class="callout reveal">
+      <span class="ct">只想跑一个最小例子？用 SysTick</span>
+      <p>不想动 TIM3，也可以用内核的 SysTick：<code>SysTick_Config(SystemCoreClock / 1000);</code> 一行配置 1 ms 中断，然后在 <code>SysTick_Handler()</code> 里调用 <code>SMG_Scan()</code>。注意 <code>SysTick_Handler</code> 在 <code>stm32f4xx_it.c</code> 里已经有了（给 HAL 或延时用），别重复定义。</p>
+    </div>
+  </div>
+</section>
+
+<section id="power">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">09</div>
+      <div class="section-title">
+        <p class="kicker">别让 IO 硬扛</p>
+        <h2>亮度与限流：一笔电流账</h2>
+        <p class="lead">数码管的亮度由<strong>峰值电流</strong>决定；扫描又把亮度按<strong>占空比</strong>打了折。想把画面做亮、又不想烧 IO，得把这两笔账算清楚：串多大电阻、位选用什么开关、总电流有没有超。</p>
+      </div>
+    </div>
+
+    <h3>限流电阻怎么算</h3>
+    <p>每段是一个 LED，必须串限流电阻。用欧姆定律：<strong>R = (VCC − Vf) ÷ I</strong>。以红灯（Vf ≈ 2.0V）、3.3V 供电、目标 6 mA 为例：</p>
+    <div class="code-card">
+      <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">一位红灯的电阻计算</span><button class="copy-btn" type="button">复制</button></div>
+      <pre><code>R = (3.3V - 2.0V) / 0.006A ≈ 217Ω  →  取标称值 220Ω
+
+实际电流 I = (3.3V - 2.0V) / 220Ω ≈ 5.9mA   （单段）
+显示「8」时 8 段全亮：5.9mA × 8 ≈ 47mA      （每位峰值）</code></pre>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>颜色</th><th>典型 Vf</th><th>3.3V 下的建议电阻</th><th>单段电流（约）</th><th>备注</th></tr></thead>
+        <tbody>
+          <tr><td>红</td><td class="num">1.8 ~ 2.2V</td><td>220Ω</td><td class="num">5 ~ 7mA</td><td>最适合 3.3V 直驱</td></tr>
+          <tr><td>黄 / 橙</td><td class="num">1.9 ~ 2.2V</td><td>220Ω</td><td class="num">5 ~ 6mA</td><td>与红相近</td></tr>
+          <tr><td>翠绿</td><td class="num">2.0 ~ 2.4V</td><td>220Ω</td><td class="num">4 ~ 6mA</td><td>偏暗，可酌情 150Ω</td></tr>
+          <tr><td>蓝 / 白</td><td class="num">2.9 ~ 3.4V</td><td>不建议 3.3V 直驱</td><td class="num">—</td><td>压差太小，电流随温度漂；用 5V + 驱动芯片更稳</td></tr>
+        </tbody>
+      </table>
+      <p class="table-note">Vf 以你手上的数据手册为准；同一型号不同批次也会有 ±0.2V 波动，宁可选大一点的电阻。</p>
+    </div>
+
+    <h3>动态扫描的亮度账</h3>
+    <p>四位扫描时，每一位只在 1/4 的时间里亮着。人眼看到的是平均值：</p>
+    <div class="big-quote" style="font-size:18px">视觉亮度 ≈ 峰值亮度 × 占空比。4 位扫描时占空比固定为 <b>1/4</b>，想让平均亮度和静态驱动一样，峰值电流就得做成 4 倍——<strong>这才是位选不能用 GPIO 硬扛的真正原因。</strong></div>
+
+    <figure class="figure reveal">
+      <div class="fig-scroll">
+        <svg viewBox="0 0 1080 300" role="img" aria-label="用 NPN 三极管做位选低边开关的电路示意">
+          <rect x="40" y="96" width="150" height="66" rx="10" class="svg-panel"/>
+          <text x="115" y="124" text-anchor="middle" class="svg-ink" font-size="13.5" font-weight="700">GPIO 位选</text>
+          <text x="115" y="146" text-anchor="middle" class="svg-teal svg-mono-t" font-size="11.5">PB0 = 1</text>
+          <line x1="190" y1="129" x2="256" y2="129" class="svg-line-teal"/>
+          <rect x="256" y="109" width="86" height="40" rx="7" fill="#f8eccb" stroke="#c7bda9"/>
+          <text x="299" y="134" text-anchor="middle" class="svg-orange svg-mono-t" font-size="12" font-weight="700">1kΩ</text>
+          <line x1="342" y1="129" x2="428" y2="129" class="svg-line-teal"/>
+          <text x="386" y="118" text-anchor="middle" class="svg-muted" font-size="10.5">基极电流 ≈ 2.6mA</text>
+          <circle cx="482" cy="129" r="56" fill="#fffdf8" stroke="#16211e" stroke-width="1.6"/>
+          <line x1="458" y1="96" x2="458" y2="162" stroke="#16211e" stroke-width="4"/>
+          <line x1="428" y1="129" x2="458" y2="129" stroke="#16211e" stroke-width="2"/>
+          <line x1="458" y1="112" x2="512" y2="78" stroke="#16211e" stroke-width="2"/>
+          <line x1="512" y1="78" x2="512" y2="46" stroke="#16211e" stroke-width="2"/>
+          <line x1="458" y1="146" x2="512" y2="180" stroke="#16211e" stroke-width="2"/>
+          <polygon points="498,172 512,180 502,186" fill="#16211e"/>
+          <line x1="512" y1="180" x2="512" y2="222" stroke="#16211e" stroke-width="2"/>
+          <text x="524" y="70" class="svg-ink svg-mono-t" font-size="12" font-weight="700">C</text>
+          <text x="438" y="118" class="svg-ink svg-mono-t" font-size="11" text-anchor="end">B</text>
+          <text x="524" y="192" class="svg-ink svg-mono-t" font-size="12" font-weight="700">E</text>
+          <rect x="432" y="10" width="160" height="36" rx="8" class="svg-panel"/>
+          <text x="512" y="33" text-anchor="middle" class="svg-ink" font-size="12">DIGn 公共阴极</text>
+          <g stroke="#0f766e" stroke-width="2.2" fill="none">
+            <line x1="486" y1="230" x2="538" y2="230"/>
+            <line x1="496" y1="240" x2="528" y2="240"/>
+            <line x1="506" y1="250" x2="518" y2="250"/>
+          </g>
+          <text x="512" y="272" text-anchor="middle" class="svg-muted" font-size="11">GND</text>
+
+          <rect x="620" y="40" width="420" height="90" rx="12" class="svg-card"/>
+          <text x="642" y="70" class="svg-ink" font-size="14" font-weight="700">为什么能带得动</text>
+          <text x="642" y="94" class="svg-muted" font-size="12">Ic 最多 = 8 段 × 4 倍峰值 ≈ 190mA，NPN 饱和后压降仅 0.1~0.2V。</text>
+          <text x="642" y="116" class="svg-muted" font-size="12">Ib ≈ (3.3−0.7)/1k ≈ 2.6mA，hFE 足够把 Ic 拉到饱和。</text>
+
+          <rect x="620" y="150" width="420" height="110" rx="12" class="svg-card"/>
+          <text x="642" y="180" class="svg-ink" font-size="14" font-weight="700">模块已集成驱动？</text>
+          <text x="642" y="204" class="svg-muted" font-size="12">很多 4 位模块自带 74HC138/三极管，位线可以直接接 GPIO。</text>
+          <text x="642" y="226" class="svg-muted" font-size="12">先看模块原理图确认有效电平，再决定写 1 还是写 0 导通。</text>
+          <text x="642" y="248" class="svg-muted" font-size="12">拿不准就用万用表：给位线加电平，看该位是否点亮。</text>
+        </svg>
+      </div>
+      <figcaption><b>图 6</b>　NPN 低边开关：GPIO 经 1kΩ 驱动基极，集电极接公共阴极，发射极接地。位选写 1 导通，8 段电流从三极管走，不经过 MCU 的 IO。</figcaption>
+    </figure>
+
+    <div class="callout warn reveal">
+      <span class="ct">F407 的电流边界</span>
+      <p>数据手册给出的绝对最大值通常是<strong>单脚 ±25 mA</strong>、<strong>所有 IO 合计约 ±120 mA</strong>。工程上按单脚 ≤ 10 mA、总量留 50% 余量去设计。8 段全亮的 47mA 峰值已经接近「单脚别扛」的红线——即使一位静态驱动，也建议每段都串电阻，别把 8 段并联后共用一个电阻。</p>
+    </div>
+
+    <h3>以后会遇到的扩展方案</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>方案</th><th>解决什么</th><th>一句话原理</th><th>代价</th></tr></thead>
+        <tbody>
+          <tr><td><b>74HC595</b></td><td>IO 不够：3 根线控 8 段</td><td>串行移入 → 并行锁存输出，还能级联</td><td>多两颗芯片，时序要写对</td></tr>
+          <tr><td><b>74HC138</b></td><td>位选太多：3 根线选 8 位</td><td>3-8 译码器，一次只拉低一路</td><td>输出是低有效，注意极性</td></tr>
+          <tr><td><b>MAX7219</b></td><td>全套：扫描 + 限流 + 亮度全包</td><td>SPI 写寄存器，芯片内部硬件扫描 8 位</td><td>成本高，寄存器多</td></tr>
+          <tr><td><b>TM1637</b></td><td>最省事：2 根线驱动 4 位</td><td>类 I²C 协议，芯片管扫描和键扫</td><td>只适合小尺寸模块</td></tr>
+        </tbody>
+      </table>
+      <p class="table-note">这四种方案都不改变本文的原理：段码怎么编、位选怎么轮、消影怎么做——只是把「谁来做」从 MCU 换成了芯片。</p>
+    </div>
+  </div>
+</section>
+
+<section id="debug">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">10</div>
+      <div class="section-title">
+        <p class="kicker">按顺序查，别乱试</p>
+        <h2>排错清单：数码管不亮怎么办</h2>
+        <p class="lead">数码管的故障信号其实很「有性格」：全灭、全亮、乱码、重影、只亮一位……每一种现象都指向一个很窄的原因范围。按下面的顺序排查，比反复烧程序快得多。</p>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>现象</th><th>最可能的原因</th><th>怎么验证 / 怎么修</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><b>上电全灭</b></td>
+            <td>共阴/共阳接反；公共端悬空；位选全关；GPIO 时钟没开</td>
+            <td>万用表量公共端电压；先把段码写 0xFF（共阴）或 0x00（共阳）看是否全亮；确认 <code>RCC_AHB1PeriphClockCmd</code> 已调用</td>
+          </tr>
+          <tr>
+            <td><b>某一段永远不亮 / 常亮</b></td>
+            <td>该段导线松、电阻虚焊；段脚复用功能没配成普通输出</td>
+            <td>直接把该段脚短接到 GND/VCC 测 LED 本身；换一根杜邦线</td>
+          </tr>
+          <tr>
+            <td><b>数字乱码 / 笔画错位</b></td>
+            <td>段序与段码表不匹配（最常见）；线段接错</td>
+            <td>写 <code>0x01</code>、<code>0x02</code>……逐位标定段序，重排映射</td>
+          </tr>
+          <tr>
+            <td><b>每一位都显示同一个数字</b></td>
+            <td>位选没起作用：三极管没导通 / 位线全开</td>
+            <td>量三极管基极电压；确认位选每次只置一位；检查 <code>DIG1_PIN &lt;&lt; pos</code> 的连续性前提</td>
+          </tr>
+          <tr>
+            <td><b>背后有淡淡的重影</b></td>
+            <td>没有消影：换位时旧段码还在总线上</td>
+            <td>按「关位选 → 送段码 → 开位选」的顺序改 <code>SMG_ShowDigit()</code></td>
+          </tr>
+          <tr>
+            <td><b>整体闪烁 / 抖动</b></td>
+            <td>扫描太慢；中断被长任务阻塞；主循环 delay 扫描</td>
+            <td>把扫描放 TIM3 中断；检查是否有 >1ms 的阻塞操作；整屏刷新率做到 100Hz 以上</td>
+          </tr>
+          <tr>
+            <td><b>某一位明显偏暗</b></td>
+            <td>该位三极管/电阻参数不一致；该位扫描时间片短</td>
+            <td>交换位线看问题是否跟着走；检查 <code>SMG_Scan()</code> 是否等分时间片</td>
+          </tr>
+          <tr>
+            <td><b>亮度随显示内容变化</b></td>
+            <td>电源带不动：全亮时压降大；共阴公共端走线细</td>
+            <td>示波器看 3.3V 是否有跌落；加大滤波电容、缩短地线</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>上电前 3 分钟检查</h3>
+    <ul class="checklist">
+      <li>公共端接对了没有？共阴 → GND，共阳 → VCC（先别上电，先用万用表通断档确认）。</li>
+      <li>每个段脚都串了限流电阻？没有电阻的段千万别通电。</li>
+      <li>位选用三极管时，基极电阻、集电极、发射极三根线有没有接反？</li>
+      <li>段序和代码里的宏定义一一对应？不确定就先只接 a 段试一段。</li>
+      <li>代码里 GPIO 时钟、模式、输出类型（推挽）都配了？</li>
+    </ul>
+
+    <div class="callout quote reveal">
+      <span class="ct">一个万用表技巧</span>
+      <p>把万用表打到<b>二极管档</b>，红表笔接共阴数码管的公共端（共阳则黑表笔接公共端），黑表笔依次碰各段脚：正常的段会微弱发光，同时显示 1.6~2.0V 左右压降。<strong>不用写一行代码，就能验证段序和 LED 是否完好。</strong></p>
+    </div>
+
+    <div class="callout tip reveal">
+      <span class="ct">还查不出？做减法</span>
+      <p>先写一个「只点亮 a 段」的最小程序（固定段码 0x01、位选常开），跑通再加第二段；四位数码管先用一位跑通，再加扫描。数码管的 bug 几乎都藏在「我以为是那样接的」里，<strong>每加一个变量就验证一次</strong>。</p>
+    </div>
+  </div>
+</section>
+
+<section id="practice">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-no">11</div>
+      <div class="section-title">
+        <p class="kicker">把看懂变成写得出</p>
+        <h2>练习与段码速查</h2>
+        <p class="lead">四个小练习，从「会显示」到「会用它做功能」。答案先自己写，写不出来再看折叠区；每个答案都能直接放进本文的 SMG 驱动里跑。</p>
+      </div>
+    </div>
+
+    <div class="grid grid-2">
+      <div class="card teal reveal">
+        <span class="tag teal">练习 1</span>
+        <h4>0~9999 计数器</h4>
+        <p>用 1 ms 的扫描时基顺带计时，每满 1 秒让数字 +1，到 9999 回 0。提示：在 TIM3 中断里加一个 <code>volatile uint32_t</code> 毫秒计数。</p>
+        <details>
+          <summary>参考答案</summary>
+          <div class="code-card">
+            <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">计时 + 显示</span><button class="copy-btn" type="button">复制</button></div>
+            <pre><code>/* stm32f4xx_it.c */
+volatile uint32_t g_ms = 0;
+
+void TIM3_IRQHandler(void)
+{
+    if (TIM_GetITStatus(TIM3, TIM_IT_Update) != RESET)
+    {
+        SMG_Scan();
+        g_ms++;
+        TIM_ClearITPendingBit(TIM3, TIM_IT_Update);
+    }
+}
+
+/* main.c */
+extern volatile uint32_t g_ms;
+
+int main(void)
+{
+    uint16_t num  = 0;
+    uint32_t last = 0;
+
+    SMG_Init();
+    SMG_TimerInit();
+    SMG_SetNumber(num);
+
+    while (1)
+    {
+        if (g_ms - last &gt;= 1000)   /* 无符号相减，溢出也安全 */
+        {
+            last += 1000;
+            num = (num + 1) % 10000;
+            SMG_SetNumber(num);
+        }
+    }
+}</code></pre>
+          </div>
+          <p class="code-note">注意：<code>SMG_SetNumber()</code> 只改缓存，扫描在中断里继续，主循环永远不会卡画面。</p>
+        </details>
+      </div>
+
+      <div class="card blue reveal">
+        <span class="tag blue">练习 2</span>
+        <h4>两位倒计时 99 → 00</h4>
+        <p>只显示后两位，高两位熄灭；每秒减 1，到 00 停下来。提示：在 SMG.c 里增加一个只写后两位缓存的函数。</p>
+        <details>
+          <summary>参考答案</summary>
+          <div class="code-card">
+            <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">SMG.c 追加函数</span><button class="copy-btn" type="button">复制</button></div>
+            <pre><code>/* 只显示低两位；高两位写 0x00 表示熄灭 */
+void SMG_Set2Digit(uint8_t v)
+{
+    if (v &gt; 99)
+    {
+        v = 99;
+    }
+
+    SMG_Buf[0] = 0x00;
+    SMG_Buf[1] = 0x00;
+    SMG_Buf[2] = SMG_Code[v / 10];
+    SMG_Buf[3] = SMG_Code[v % 10];
+}</code></pre>
+          </div>
+          <p class="code-note">然后在 main 里把练习 1 的 <code>SMG_SetNumber(num)</code> 换成 <code>SMG_Set2Digit(count)</code>，减到 0 时不再递减。函数必须写在 SMG.c 里才能访问 <code>static</code> 的缓存数组。</p>
+        </details>
+      </div>
+
+      <div class="card orange reveal">
+        <span class="tag orange">练习 3</span>
+        <h4>按键切换显示内容</h4>
+        <p>用板载 KEY0（PE4，低电平按下）切换：按一下显示 <code>1234</code>，再按一下显示 <code>0000</code>。提示：输入引脚 + 简单消抖；可对照 <code>2-1 按键控制LED</code> 工程。</p>
+        <details>
+          <summary>参考答案</summary>
+          <div class="code-card">
+            <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span class="name">main.c 片段</span><button class="copy-btn" type="button">复制</button></div>
+            <pre><code>void KEY_Init(void)
+{
+    GPIO_InitTypeDef GPIO_InitStructure;
+
+    RCC_AHB1PeriphClockCmd(RCC_AHB1Periph_GPIOE, ENABLE);
+
+    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_IN;
+    GPIO_InitStructure.GPIO_PuPd  = GPIO_PuPd_UP;
+    GPIO_InitStructure.GPIO_Pin   = GPIO_Pin_4;
+    GPIO_Init(GPIOE, &amp;GPIO_InitStructure);
+}
+
+int main(void)
+{
+    uint8_t  show = 0;
+
+    SMG_Init();
+    SMG_TimerInit();
+    KEY_Init();
+    SMG_SetNumber(1234);
+
+    while (1)
+    {
+        if (GPIO_ReadInputDataBit(GPIOE, GPIO_Pin_4) == RESET)
+        {
+            Delay_ms(10);                                  /* 消抖 */
+            if (GPIO_ReadInputDataBit(GPIOE, GPIO_Pin_4) == RESET)
+            {
+                show ^= 1;
+                SMG_SetNumber(show ? 0 : 1234);
+                while (GPIO_ReadInputDataBit(GPIOE, GPIO_Pin_4) == RESET)
+                {
+                }                                          /* 等松手 */
+            }
+        }
+    }
+}</code></pre>
+          </div>
+          <p class="code-note">这里为了简短用了阻塞等待松手；正式工程建议改成状态机或定时器扫描，避免按住时卡住主循环。</p>
+        </details>
+      </div>
+
+      <div class="card red reveal">
+        <span class="tag red">练习 4</span>
+        <h4>推导 A~F 的段码</h4>
+        <p>不看表，用「亮的段权值相加」推出 A、b、C、d、E、F 的共阴段码，然后在 03 节实验室里逐位验证。</p>
+        <details>
+          <summary>参考答案</summary>
+          <p><b>A</b>：a b c e f g = 0x77；<b>b</b>：c d e f g = 0x7C；<b>C</b>：a d e f = 0x39；<b>d</b>：b c d e g = 0x5E；<b>E</b>：a d e f g = 0x79；<b>F</b>：a e f g = 0x71。</p>
+          <p class="small muted">b 和 d 用小写形态（缺少完整竖笔），这是七段管显示字母的常见妥协。共阳码全部取反即可。</p>
+        </details>
+      </div>
+    </div>
+
+    <h3>完整段码速查表</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>字符</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>A</th><th>b</th><th>C</th><th>d</th><th>E</th><th>F</th><th>-</th><th>空白</th><th>dp</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>共阴</td>
+            <td class="num">3F</td><td class="num">06</td><td class="num">5B</td><td class="num">4F</td><td class="num">66</td><td class="num">6D</td>
+            <td class="num">7D</td><td class="num">07</td><td class="num">7F</td><td class="num">6F</td><td class="num">77</td><td class="num">7C</td>
+            <td class="num">39</td><td class="num">5E</td><td class="num">79</td><td class="num">71</td><td class="num">40</td><td class="num">00</td><td class="num">80</td>
+          </tr>
+          <tr>
+            <td>共阳</td>
+            <td class="num">C0</td><td class="num">F9</td><td class="num">A4</td><td class="num">B0</td><td class="num">99</td><td class="num">92</td>
+            <td class="num">82</td><td class="num">F8</td><td class="num">80</td><td class="num">90</td><td class="num">88</td><td class="num">83</td>
+            <td class="num">C6</td><td class="num">A1</td><td class="num">86</td><td class="num">8E</td><td class="num">BF</td><td class="num">FF</td><td class="num">7F</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="table-note">共阳 = 共阴按位取反（如 0x3F ↔ 0xC0）。dp 单独点亮时是 0x80 / 0x7F，与数字共显时按位或即可，例如「1.」= 0x06 | 0x80 = 0x86。</p>
+    </div>
+
+    <div class="big-quote">段码决定<strong>画什么</strong>，位选决定<strong>画在哪</strong>，扫描决定<strong>为什么能同时看见</strong>，消影决定<strong>画面干不干净</strong>。四件事各归各位，数码管就再没有神秘感了。</div>
+
+    <div class="callout tip reveal">
+      <span class="ct">下一步</span>
+      <p>把显示接上真实业务：用 ADC 读光敏电阻显示亮度值、用定时器做秒表、用串口接收数字并显示。你仓库里已有的 <a href="../USART/USART串口通信图解教程.html">USART 教程</a> 和 <a href="../TIM/TIM定时器实验室-预览版.html">TIM 教程</a> 正好能接上——显示是结果，传感器和通信才是数据来源。</p>
+    </div>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="wrap">
+    <p><b>关于这份文档：</b>基于你仓库里的 <code>标准库开发F407</code> 模板编写，引脚与接线为外接共阴数码管的示例；换成共阳或别的引脚时，只需改宏定义与段码表。文中所有段码都可在 03 节实验室里逐位验证。</p>
+    <p><b>配套阅读：</b></p>
+    <div class="links">
+      <a href="../USART/USART串口通信图解教程.html">USART 串口通信图解</a>
+      <a href="../TIM/TIM定时器实验室-预览版.html">TIM 定时器实验室</a>
+      <a href="../嵌入式C语言/嵌入式C语言知识补充-图解版.html">嵌入式 C 语言图解</a>
+    </div>
+  </div>
+</footer>
+
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  const $ = (s, el) => (el || document).querySelector(s);
+  const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
+  const NS = 'http://www.w3.org/2000/svg';
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------- 进度条与侧边导航 ---------- */
+  const bar = $('#progress');
+  const links = $$('.side-nav a[href^="#"]');
+  const sections = $$('main section[id]').concat([$('#top')]).filter(Boolean);
+
+  function onScroll() {
+    const doc = document.documentElement;
+    const max = doc.scrollHeight - window.innerHeight;
+    if (bar) bar.style.width = (max > 0 ? (window.scrollY / max) * 100 : 0) + '%';
+
+    let current = '';
+    sections.forEach(sec => {
+      if (sec.getBoundingClientRect().top <= 130) current = sec.id;
+    });
+    links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + current));
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  /* ---------- 滚动显现 ---------- */
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(e => {
+        if (e.isIntersecting) {
+          e.target.classList.add('in');
+          io.unobserve(e.target);
+        }
+      });
+    }, { threshold: 0.06 });
+    $$('.reveal').forEach(el => io.observe(el));
+  } else {
+    $$('.reveal').forEach(el => el.classList.add('in'));
+  }
+
+  /* ---------- 代码复制 ---------- */
+  function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+  $$('.code-card').forEach(card => {
+    const btn = card.querySelector('.copy-btn');
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+      const code = card.querySelector('pre code');
+      if (!code) return;
+      const text = code.textContent;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          fallbackCopy(text);
+        }
+        btn.textContent = '已复制';
+      } catch (err) {
+        fallbackCopy(text);
+        btn.textContent = '已复制';
+      }
+      setTimeout(() => { btn.textContent = '复制'; }, 1600);
+    });
+  });
+
+  /* ---------- 轻量 C 代码高亮 ---------- */
+  const escapeHtml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const kwList = 'if|else|for|while|do|switch|case|default|break|continue|return|void|static|const|volatile|typedef|struct|union|enum|unsigned|signed|int|char|uint8_t|uint16_t|uint32_t|ENABLE|DISABLE|SET|RESET';
+  const hlRe = new RegExp(
+    '(\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/)' +
+    '|("(?:[^"\\\\]|\\\\.)*")' +
+    '|\\b(0x[0-9A-Fa-f]+|\\d+)\\b' +
+    '|\\b(' + kwList + ')\\b' +
+    '|(#(?:include|define|ifndef|ifdef|endif|pragma))',
+    'g'
+  );
+  function highlight(code) {
+    const src = code.textContent;
+    let out = '';
+    let last = 0;
+    src.replace(hlRe, (m, com, str, num, kw, pp, idx) => {
+      out += escapeHtml(src.slice(last, idx));
+      const cls = com ? 'tok-com' : str ? 'tok-str' : num ? 'tok-num' : kw ? 'tok-kw' : 'tok-pre';
+      out += '<span class="' + cls + '">' + escapeHtml(m) + '</span>';
+      last = idx + m.length;
+      return m;
+    });
+    out += escapeHtml(src.slice(last));
+    code.innerHTML = out;
+  }
+  $$('pre code').forEach(highlight);
+
+  /* ---------- 七段数码管 SVG 渲染 ---------- */
+  const SEG_T = 18;
+  const SEG_LIST = [
+    { id: 'a', kind: 'h', x: 20, y: 4 },
+    { id: 'b', kind: 'v', x: 92, y: 20 },
+    { id: 'c', kind: 'v', x: 92, y: 108 },
+    { id: 'd', kind: 'h', x: 20, y: 178 },
+    { id: 'e', kind: 'v', x: 6,  y: 108 },
+    { id: 'f', kind: 'v', x: 6,  y: 20 },
+    { id: 'g', kind: 'h', x: 20, y: 91 }
+  ];
+  const SEG_LEN = 76;
+  const SEG_H = 72;
+
+  function hPts(x, y) {
+    const t = SEG_T, h = t / 2, w = SEG_LEN;
+    return [[x + h, y], [x + w - h, y], [x + w, y + h], [x + w - h, y + t], [x + h, y + t], [x, y + h]]
+      .map(p => p.join(',')).join(' ');
+  }
+  function vPts(x, y) {
+    const t = SEG_T, h = t / 2, len = SEG_H;
+    return [[x, y + h], [x + h, y], [x + t, y], [x + t, y + len - h], [x + h, y + len], [x, y + len - h]]
+      .map(p => p.join(',')).join(' ');
+  }
+  function makeDigit(mask) {
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 132 200');
+    svg.setAttribute('class', 'digit-svg');
+    svg.setAttribute('role', 'img');
+    SEG_LIST.forEach((s, i) => {
+      const el = document.createElementNS(NS, 'polygon');
+      el.setAttribute('points', s.kind === 'h' ? hPts(s.x, s.y) : vPts(s.x, s.y));
+      el.setAttribute('data-seg', s.id);
+      el.setAttribute('class', 'seg ' + (((mask >> i) & 1) ? 'on' : 'off'));
+      svg.appendChild(el);
+    });
+    const dp = document.createElementNS(NS, 'circle');
+    dp.setAttribute('cx', 118);
+    dp.setAttribute('cy', 188);
+    dp.setAttribute('r', 8);
+    dp.setAttribute('data-seg', 'dp');
+    dp.setAttribute('class', 'seg ' + (((mask >> 7) & 1) ? 'on' : 'off'));
+    svg.appendChild(dp);
+    return svg;
+  }
+  const CC_CODE = [0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F, 0x77, 0x7C, 0x39, 0x5E, 0x79, 0x71];
+
+  /* ---------- Hero 装饰数字 ---------- */
+  const heroHost = $('#hero-digits');
+  if (heroHost) {
+    [0x06, 0x5B, 0x4F, 0x66].forEach(mask => {
+      const slot = document.createElement('div');
+      slot.className = 'hero-digit';
+      slot.appendChild(makeDigit(mask));
+      heroHost.appendChild(slot);
+    });
+  }
+
+  /* ---------- 工具：元素是否在视口内 ---------- */
+  function makeVisible(el) {
+    let vis = true;
+    if ('IntersectionObserver' in window) {
+      vis = false;
+      const io = new IntersectionObserver(entries => {
+        vis = entries[0].isIntersecting;
+      }, { threshold: 0.02 });
+      io.observe(el);
+    }
+    return () => vis;
+  }
+
+  /* ---------- 段码实验室 ---------- */
+  const segHost = $('#seg-big');
+  if (segHost) {
+    const presetRow = $('#digit-presets');
+    const bitRow = $('#bit-row');
+    const hexEl = $('#hex-v');
+    const binEl = $('#bin-v');
+    const segEl = $('#seg-v');
+    const noteEl = $('#seg-note');
+    const state = { mask: 0x3F, pol: 'cc' };
+
+    for (let n = 0; n < 10; n++) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = n;
+      b.dataset.n = n;
+      b.setAttribute('aria-label', '显示数字 ' + n);
+      presetRow.appendChild(b);
+    }
+    const clr = document.createElement('button');
+    clr.type = 'button';
+    clr.className = 'clear';
+    clr.textContent = '全灭';
+    clr.dataset.n = '-1';
+    presetRow.appendChild(clr);
+
+    const bitNames = ['dp', 'g', 'f', 'e', 'd', 'c', 'b', 'a'];
+    for (let i = 0; i < 8; i++) {
+      const bit = 7 - i;
+      const chip = document.createElement('div');
+      chip.className = 'bit-chip zero';
+      chip.dataset.bit = bit;
+      chip.innerHTML = '<b>bit' + bit + '</b><i>' + bitNames[i] + '</i><span>0</span>';
+      bitRow.appendChild(chip);
+    }
+
+    const byteOf = () => (state.pol === 'cc' ? state.mask : (~state.mask) & 0xFF);
+
+    function paintSeg() {
+      segHost.innerHTML = '';
+      const svg = makeDigit(state.mask);
+      svg.querySelectorAll('.seg').forEach(el => {
+        el.addEventListener('click', () => {
+          const name = el.getAttribute('data-seg');
+          const bit = name === 'dp' ? 7 : 'abcdefg'.indexOf(name);
+          state.mask ^= (1 << bit);
+          paintSeg();
+        });
+      });
+      segHost.appendChild(svg);
+
+      const byte = byteOf();
+      $$('.bit-chip', bitRow).forEach(chip => {
+        const bit = Number(chip.dataset.bit);
+        const v = (byte >> bit) & 1;
+        chip.classList.toggle('one', v === 1);
+        chip.classList.toggle('zero', v === 0);
+        chip.querySelector('span').textContent = v;
+      });
+
+      hexEl.textContent = '0x' + byte.toString(16).toUpperCase().padStart(2, '0');
+      const bin = byte.toString(2).padStart(8, '0');
+      binEl.textContent = '0b' + bin.slice(0, 4) + ' ' + bin.slice(4);
+
+      const lit = [];
+      'abcdefg'.split('').forEach((c, i) => {
+        if ((state.mask >> i) & 1) lit.push(c);
+      });
+      if ((state.mask >> 7) & 1) lit.push('dp');
+      segEl.textContent = lit.length ? lit.join(' ') : '全灭';
+
+      $$('button', presetRow).forEach(b => {
+        const n = Number(b.dataset.n);
+        b.classList.toggle('active', n >= 0 && state.mask === CC_CODE[n]);
+      });
+
+      noteEl.textContent = state.pol === 'cc'
+        ? '共阴：字节里写 1 的位，对应的段点亮。'
+        : '共阳：字节里写 0 的位，对应的段点亮——同一幅画，段码是共阴的按位取反。';
+    }
+
+    presetRow.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const n = Number(b.dataset.n);
+      state.mask = n < 0 ? 0 : CC_CODE[n];
+      paintSeg();
+    });
+
+    $$('#polarity-tabs button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.pol = btn.dataset.p;
+        $$('#polarity-tabs button').forEach(x => x.classList.toggle('active', x === btn));
+        paintSeg();
+      });
+    });
+
+    paintSeg();
+  }
+
+  /* ---------- 扫描实验室 ---------- */
+  const scanHost = $('#scan-display');
+  if (scanHost) {
+    const masks = [0x06, 0x5B, 0x4F, 0x66];
+    const slots = masks.map(m => {
+      const slot = document.createElement('div');
+      slot.className = 'digit-slot';
+      slot.appendChild(makeDigit(m));
+      scanHost.appendChild(slot);
+      return slot;
+    });
+
+    const slider = $('#scan-slider');
+    const fEl = $('#scan-f');
+    const tEl = $('#scan-t');
+    const rateEl = $('#scan-rate');
+    const verdictEl = $('#scan-verdict');
+    const canvas = $('#scan-wave');
+    const waveNote = $('#scan-wave-note');
+    const ctx = canvas.getContext('2d');
+    const visible = makeVisible(scanHost);
+
+    let f = 20;
+    let fused = true;
+
+    const fmt = x => (x >= 100 ? String(Math.round(x)) : String(Math.round(x * 10) / 10));
+
+    function updateReadouts() {
+      const frame = f / 4;
+      fEl.textContent = fmt(f) + ' Hz';
+      const ms = 1000 / f;
+      tEl.textContent = ms >= 10 ? ms.toFixed(1) + ' ms' : ms.toFixed(2) + ' ms';
+      rateEl.textContent = fmt(frame) + ' Hz';
+
+      let verdict;
+      if (frame < 8) verdict = '一次只看到一位在亮——像在逐位点名';
+      else if (frame < 24) verdict = '明显闪烁、跳动';
+      else if (frame < 50) verdict = '勉强成字；快速扫视或用手机录像会看到闪';
+      else verdict = '人眼完全融合：看起来四位同时亮着';
+      verdictEl.textContent = verdict;
+      fused = frame >= 50;
+
+      waveNote.textContent = fused
+        ? '整屏 ' + fmt(frame) + ' Hz，已越过人眼融合门槛；真实波形仍是一位一位在切换。'
+        : '四路轮流导通；目前整屏只有 ' + fmt(frame) + ' Hz，所以能看到闪烁。';
+    }
+
+    function drawWave(t) {
+      const dpr = window.devicePixelRatio || 1;
+      const W = canvas.clientWidth;
+      const H = canvas.clientHeight;
+      if (!W || !H) return;
+      if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      const padL = 42;
+      const padB = 16;
+      const lanes = 4;
+      const laneH = (H - padB) / lanes;
+      const win = 2;
+
+      ctx.font = '10px "Cascadia Code", Consolas, monospace';
+      for (let lane = 0; lane < lanes; lane++) {
+        const y = lane * laneH;
+        ctx.fillStyle = 'rgba(22,33,30,.03)';
+        ctx.fillRect(padL, y + 1, W - padL, laneH - 2);
+        ctx.fillStyle = '#64716b';
+        ctx.fillText('DIG' + (lane + 1), 0, y + laneH / 2 + 3.5);
+
+        const k0 = Math.floor((t - win) * f);
+        const k1 = Math.floor(t * f);
+        ctx.fillStyle = 'rgba(15,118,110,.62)';
+        for (let k = k0; k <= k1; k++) {
+          if (((k % 4) + 4) % 4 !== lane) continue;
+          const x0 = padL + (W - padL) - ((t - k / f) / win) * (W - padL);
+          const x1 = padL + (W - padL) - ((t - (k + 1) / f) / win) * (W - padL);
+          if (x1 > W || x0 < padL) continue;
+          const xa = Math.max(padL, x1);
+          const xb = Math.min(W, x0);
+          ctx.fillRect(xa, y + 3, Math.max(1, xb - xa), laneH - 6);
+        }
+      }
+
+      ctx.fillStyle = '#9a8f7f';
+      ctx.fillText('-2s', padL, H - 4);
+      ctx.fillText('现在', W - 26, H - 4);
+    }
+
+    function scanLoop(now) {
+      requestAnimationFrame(scanLoop);
+      if (!visible() || document.hidden) return;
+      const t = now / 1000;
+      if (fused || reduceMotion) {
+        slots.forEach(s => s.classList.add('lit'));
+      } else {
+        const active = Math.floor(t * f) % 4;
+        slots.forEach((s, i) => s.classList.toggle('lit', i === active));
+      }
+      drawWave(t);
+    }
+
+    slider.addEventListener('input', () => {
+      f = Math.pow(10, (Number(slider.value) / 1000) * 3);
+      updateReadouts();
+    });
+
+    f = Math.pow(10, (Number(slider.value) / 1000) * 3);
+    updateReadouts();
+    if (reduceMotion) {
+      slots.forEach(s => s.classList.add('lit'));
+      drawWave(0);
+    }
+    requestAnimationFrame(scanLoop);
+  }
+
+  /* ---------- 消影实验室 ---------- */
+  const ghostHost = $('#ghost-display');
+  if (ghostHost) {
+    const masks = [0x06, 0x5B, 0x4F, 0x66];
+    const slots = masks.map(m => {
+      const slot = document.createElement('div');
+      slot.className = 'digit-slot';
+      slot.appendChild(makeDigit(m));
+      ghostHost.appendChild(slot);
+      return { slot, mask: m };
+    });
+
+    const pauseBtn = $('#ghost-pause');
+    const blankTabs = $$('#blank-tabs button');
+    const seqRow = $('#ghost-seq');
+    const statusEl = $('#ghost-status');
+    const visible = makeVisible(ghostHost);
+
+    let blanking = true;
+    let paused = false;
+    let elapsed = 0;
+    let lastTime = 0;
+    const STEP = 3000;
+
+    function renderChips() {
+      const chips = blanking
+        ? ['① 关位选（整位熄灭）', '② 黑屏期间送新段码', '③ 打开新位']
+        : ['① 直接开新位（旧段码还在）', '② 再送新段码'];
+      seqRow.innerHTML = '';
+      chips.forEach((txt, i) => {
+        const c = document.createElement('span');
+        c.className = 'seq-chip' + (!blanking && i === 0 ? ' warn' : '');
+        c.textContent = txt;
+        seqRow.appendChild(c);
+      });
+    }
+
+    function setDigit(i, mask) {
+      const s = slots[i];
+      if (s.mask === mask) return;
+      s.mask = mask;
+      s.slot.innerHTML = '';
+      s.slot.appendChild(makeDigit(mask));
+    }
+
+    function renderGhost() {
+      const cur = Math.floor(elapsed / STEP) % 4;
+      const prev = (cur + 3) % 4;
+      const tin = elapsed % STEP;
+
+      slots.forEach((s, i) => {
+        s.slot.classList.toggle('scanning', i === cur);
+        s.slot.classList.remove('ghosting');
+      });
+
+      let phase = 0;
+      if (blanking) {
+        if (tin < 1000) {
+          phase = 0;
+          setDigit(cur, 0x00);
+        } else if (tin < 1600) {
+          phase = 1;
+          setDigit(cur, 0x00);
+        } else {
+          phase = 2;
+          setDigit(cur, masks[cur]);
+        }
+      } else {
+        if (tin < 1000) {
+          phase = 0;
+          setDigit(cur, masks[prev]);
+          slots[cur].slot.classList.add('ghosting');
+        } else {
+          phase = 1;
+          setDigit(cur, masks[cur]);
+        }
+      }
+
+      $$('.seq-chip', seqRow).forEach((c, i) => c.classList.toggle('active', i === phase));
+
+      const names = ['DIG1', 'DIG2', 'DIG3', 'DIG4'];
+      if (blanking) {
+        statusEl.textContent = [
+          '① 先关位选：' + names[cur] + ' 整位熄灭，等它「全黑」。',
+          '② 这段黑屏里，把段码换成 ' + names[cur] + ' 该显示的内容。',
+          '③ 再打开 ' + names[cur] + '：一亮就是正确内容，没有残影。'
+        ][phase];
+      } else {
+        statusEl.textContent = phase === 0
+          ? '① ' + names[cur] + ' 被打开时，段总线还停在上一位的段码 → 短暂显示错误内容（红色标注处）。'
+          : '② 新段码终于送到，' + names[cur] + ' 恢复正确——刚才那一闪就是残影。';
+      }
+    }
+
+    function ghostLoop(now) {
+      requestAnimationFrame(ghostLoop);
+      if (!visible() || document.hidden) {
+        lastTime = now;
+        return;
+      }
+      const dt = lastTime ? Math.min(80, now - lastTime) : 16;
+      lastTime = now;
+      if (!paused) elapsed += dt;
+      renderGhost();
+    }
+
+    blankTabs.forEach(btn => {
+      btn.addEventListener('click', () => {
+        blanking = btn.dataset.b === '1';
+        blankTabs.forEach(b => b.classList.toggle('active', b === btn));
+        elapsed = Math.floor(elapsed / STEP) * STEP;
+        renderChips();
+        renderGhost();
+      });
+    });
+
+    pauseBtn.addEventListener('click', () => {
+      paused = !paused;
+      pauseBtn.textContent = paused ? '继续' : '暂停';
+    });
+
+    renderChips();
+    if (reduceMotion) paused = true;
+    renderGhost();
+    requestAnimationFrame(ghostLoop);
+  }
+})();
+</script>
+</body>
+</html>

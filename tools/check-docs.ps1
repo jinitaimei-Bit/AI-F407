@@ -48,7 +48,17 @@ $ErrorActionPreference = 'Stop'
 $KnownNonUtf8 = @()
 
 # 允许出现本机绝对路径的文件（这些文件的职责就是登记路径）。
-$AbsolutePathAllowList = @('AGENTS.md', 'README.md', 'tools/check-docs.ps1')
+# 判定标准：绝对路径只作为"文字说明/来源出处"出现，不承担加载资源的功能（不是 href/src/FilePath）。
+# 教学文档里写明"源码基线在 D:\...\某工程"是有效信息，换台机器不会因此失效，
+# 因此放行；但如果哪天这些文件里出现 <img src="D:\..."> 这类功能性路径，仍应改成相对路径。
+$AbsolutePathAllowList = @(
+    'AGENTS.md'
+    'README.md'
+    'tools/check-docs.ps1'
+    'F407博客参考板书/文档/SDD-F103-SPL到F407-HAL移植.md'
+    'F407博客参考板书/图形化教程/I2C/02-I2C实现图解.html'
+    'F407博客参考板书/图形化教程/PID/STM32F103-PID工程全解析.html'
+)
 
 # 单个文件的体积上限（MB）。Gitee 免费仓库单文件硬上限是 100MB。
 $MaxFileSizeMB = 20

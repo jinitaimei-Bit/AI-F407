@@ -1,0 +1,2824 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#071722">
+<meta name="description" content="嵌入式 C 语言图解：定长类型、位操作、宏、条件编译、extern、typedef、指针、结构体与寄存器映射。第七、八章以 C 语言本身为主线，全部示例经 gcc 15.2 实测，附带真实输出与编译器原话。">
+<title>嵌入式 C 语言知识补充｜图解版（指针与结构体重写）</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23071722'/%3E%3Ctext x='32' y='42' font-size='30' font-family='monospace' font-weight='700' fill='%2335d4c0' text-anchor='middle'%3E*C%3C/text%3E%3C/svg%3E">
+<style>
+:root{
+  --ink:#11232b; --ink-soft:#2e4852; --muted:#667b83;
+  --navy:#071722; --navy-2:#0d2531; --navy-3:#153442;
+  --paper:#f3f6f4; --card:#fff; --line:#d8e2e0; --line-2:#c4d2cf; --line-dark:#27434e;
+  --teal:#0a8f83; --teal-2:#076f66; --teal-bright:#35d4c0; --teal-soft:#e0f6f1;
+  --orange:#dc7a2b; --orange-2:#b95e17; --orange-soft:#fff0e3;
+  --blue:#2f6fd0; --blue-soft:#e8f0fd;
+  --violet:#7959d4; --violet-soft:#f1edfd;
+  --red:#c24d42; --red-soft:#fdebe8;
+  --gold:#98701c; --gold-soft:#faf0d4;
+  --mono:"Cascadia Code","SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  --sans:"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+  --shadow:0 22px 54px rgba(9,30,38,.09);
+  --shadow-sm:0 8px 22px rgba(9,30,38,.06);
+  --topbar:60px; --sidebar:268px; --radius:14px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:calc(var(--topbar) + 20px)}
+body{
+  margin:0;color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.78;
+  background:
+    radial-gradient(1100px 520px at 88% -8%, rgba(10,143,131,.09), transparent 62%),
+    radial-gradient(900px 480px at 4% 16%, rgba(220,122,43,.055), transparent 58%),
+    var(--paper);
+  -webkit-font-smoothing:antialiased;
+}
+button,input,select{font:inherit}
+a{color:inherit;text-decoration:none}
+code,pre,kbd,samp{font-family:var(--mono)}
+code{font-size:.88em}
+p,h1,h2,h3,h4{margin-top:0}
+p:last-child{margin-bottom:0}
+svg{display:block}
+::selection{background:rgba(53,212,192,.28);color:var(--navy)}
+:focus-visible{outline:3px solid #2f9fe8;outline-offset:3px}
+
+/* ---------- chrome ---------- */
+.progress{position:fixed;z-index:130;inset:0 0 auto 0;height:3px}
+.progress i{display:block;width:0;height:100%;background:linear-gradient(90deg,var(--teal),var(--teal-bright),var(--orange))}
+.topbar{
+  position:fixed;z-index:110;inset:0 0 auto 0;height:var(--topbar);display:flex;align-items:center;gap:18px;
+  padding:0 24px;color:#d9e7e9;background:rgba(7,23,34,.97);border-bottom:1px solid #233e49;backdrop-filter:blur(14px);
+}
+.brand{display:inline-flex;align-items:center;gap:10px;font:700 16px/1 var(--mono);letter-spacing:.06em}
+.brand b{color:var(--teal-bright)}
+.topbar-meta{margin-left:auto;display:flex;align-items:center;gap:8px;font:600 10.5px/1 var(--mono);letter-spacing:.06em}
+.chipbtn{padding:7px 10px;border:1px solid #36515d;border-radius:5px;background:transparent;color:#c9dade;cursor:pointer;transition:.16s}
+.chipbtn:hover{border-color:var(--teal-bright);color:#8ff0e4}
+.chipbtn[aria-pressed="true"]{background:#12333f;border-color:var(--teal-bright);color:#8ff0e4}
+.menu-button{display:none;width:38px;height:38px;border:0;background:transparent;cursor:pointer}
+.menu-button span{display:block;height:2px;margin:5px 0;background:#dce8ea;transition:.2s}
+
+.sidebar{position:fixed;z-index:90;top:var(--topbar);bottom:0;left:0;width:var(--sidebar);background:#f8fbfa;border-right:1px solid var(--line);overflow-y:auto}
+.sidebar-inner{padding:26px 18px 30px}
+.side-label{margin:0 0 12px;color:var(--muted);font:700 10.5px/1.5 var(--mono);letter-spacing:.14em;text-transform:uppercase}
+.sidebar nav{display:grid;gap:2px}
+.nav-link{display:flex;gap:10px;align-items:baseline;padding:7px 10px;color:#52666d;border-radius:6px;font-size:13.5px;line-height:1.45;transition:.16s}
+.nav-link i{min-width:20px;font:700 10.5px/1.6 var(--mono);font-style:normal;color:#9aacb0}
+.nav-link:hover{background:#eef4f2;color:var(--ink)}
+.nav-link.active{background:var(--teal-soft);color:var(--teal-2);font-weight:600}
+.nav-link.active i{color:var(--teal)}
+.nav-sub{margin:2px 0 6px 30px;display:grid;gap:1px;border-left:2px solid var(--line);padding-left:10px}
+.nav-sub a{font-size:12.5px;color:#7c8f96;padding:3px 6px;border-radius:4px;line-height:1.4}
+.nav-sub a:hover{color:var(--teal-2);background:#eef4f2}
+.nav-sub a.active{color:var(--teal-2);font-weight:600}
+
+/* ---------- layout ---------- */
+.main{margin:var(--topbar) 0 0 var(--sidebar);padding:38px 40px 90px}
+.wrap{max-width:1080px;margin:0 auto}
+section{margin-bottom:60px;scroll-margin-top:calc(var(--topbar) + 18px)}
+h2{font-size:29px;line-height:1.3;letter-spacing:-.01em;margin:0 0 6px}
+h3{font-size:20px;line-height:1.4;margin:34px 0 10px}
+h4{font-size:16px;margin:22px 0 8px}
+.lead{font-size:16.5px;color:var(--ink-soft);margin-bottom:22px}
+.sec-tag{display:inline-flex;align-items:center;gap:9px;margin:0 0 12px;font:700 11.5px/1 var(--mono);letter-spacing:.16em;color:var(--teal-2);text-transform:uppercase}
+.sec-tag s{width:26px;height:2px;background:var(--orange);text-decoration:none}
+.prose p{margin-bottom:14px}
+.prose strong{color:var(--navy)}
+.prose em{font-style:normal;background:linear-gradient(transparent 62%,rgba(53,212,192,.32) 0);padding:0 1px}
+.k1{color:var(--teal-2);font-weight:700}
+.k2{color:var(--orange-2);font-weight:700}
+a.inline{color:var(--blue);border-bottom:1px dashed rgba(47,111,208,.45)}
+
+/* ---------- hero ---------- */
+.hero{background:linear-gradient(145deg,var(--navy) 0%,var(--navy-2) 52%,var(--navy-3) 100%);color:#dcebee;border-radius:20px;padding:44px 46px;box-shadow:var(--shadow);position:relative;overflow:hidden;margin-bottom:44px}
+.hero::after{content:"";position:absolute;inset:auto -80px -120px auto;width:400px;height:400px;border:1px solid rgba(53,212,192,.16);border-radius:50%}
+.hero::before{content:"";position:absolute;inset:-140px -60px auto auto;width:280px;height:280px;border:1px dashed rgba(220,122,43,.22);border-radius:50%}
+.hero h1{font-size:38px;line-height:1.22;margin:0 0 14px;color:#fff;letter-spacing:-.015em;position:relative;z-index:2}
+.hero h1 em{font-style:normal;color:var(--teal-bright)}
+.hero p{max-width:70ch;color:#a9c3ca;font-size:16px;position:relative;z-index:2}
+.hero-meta{display:flex;flex-wrap:wrap;gap:9px;margin-top:24px;position:relative;z-index:2}
+.hm{padding:6px 11px;border:1px solid #33555f;border-radius:5px;font:600 11.5px/1 var(--mono);color:#9fd8cf}
+.hm.warn{border-color:#7a5a34;color:#f0c391}
+
+/* ---------- figure card ---------- */
+.fig{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-sm);margin:24px 0;overflow:hidden}
+.fig-head{display:flex;align-items:center;gap:11px;padding:13px 18px;background:var(--navy);color:#cfe2e6;border-bottom:1px solid #233e49}
+.fig-no{font:700 10.5px/1 var(--mono);letter-spacing:.1em;padding:5px 8px;border-radius:4px;background:rgba(53,212,192,.16);color:var(--teal-bright);white-space:nowrap}
+.fig-head h4{margin:0;font-size:14.5px;font-weight:600;color:#eaf4f5;letter-spacing:.01em}
+.fig-head .fig-ops{margin-left:auto;display:flex;gap:7px}
+.fig-body{padding:20px}
+.fig-note{padding:11px 18px;border-top:1px dashed var(--line-2);background:#fafcfb;color:var(--muted);font-size:13px;line-height:1.6}
+.fig-note b{color:var(--ink-soft)}
+.mini{font:600 10.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+
+/* ---------- code ---------- */
+.code{background:var(--navy);border-radius:10px;overflow:hidden;margin:14px 0;border:1px solid #1d3844}
+.code-bar{display:flex;align-items:center;gap:9px;padding:8px 14px;background:#0c2029;border-bottom:1px solid #1d3844;color:#8fb0ba;font:600 11.5px/1 var(--mono)}
+.code-bar .fn{color:#cfe6ea}
+.code-bar .cmd{margin-left:auto;color:#6f96a1;font-weight:500}
+.code pre{margin:0;padding:15px 17px;overflow-x:auto;color:#cfe3e7;font-size:13px;line-height:1.72;tab-size:4}
+.t-kw{color:#ffb27a}
+.t-ty{color:#7fe3d4}
+.t-num{color:#c3a6ff}
+.t-str{color:#ffd08a}
+.t-cm{color:#5f7f8a;font-style:italic}
+.t-pre{color:#ff9ec4}
+.t-fn{color:#8ecbff}
+.t-mac{color:#ffd166}
+
+/* ---------- terminal ---------- */
+.term{background:#08161f;border:1px solid #1d3844;border-radius:10px;margin:14px 0;overflow:hidden}
+.term-bar{display:flex;align-items:center;gap:9px;padding:7px 14px;background:#0e2530;border-bottom:1px solid #1d3844;font:600 11px/1 var(--mono);color:#7fa3ad}
+.term-bar .dot{width:8px;height:8px;border-radius:50%;background:#35d4c0}
+.term-bar .dot.err{background:#ff7a6b}
+.term-bar .dot.warn{background:#ffcf6b}
+.term pre{margin:0;padding:13px 16px;overflow-x:auto;color:#bfe6d9;font-size:12.5px;line-height:1.7;white-space:pre}
+.term .hl{color:#fff;background:rgba(220,122,43,.22);border-radius:2px;padding:0 2px}
+.term .bad{color:#ff9b8b}
+.term .ok{color:#7fe3d4}
+.term .dim{color:#5f7f8a}
+.term .warn{color:#ffcf6b}
+.term .em{color:#ffd166}
+
+.mono{font-family:var(--mono)}
+
+/* ---------- callouts ---------- */
+.call{border-left:4px solid var(--teal);background:var(--teal-soft);border-radius:0 10px 10px 0;padding:14px 17px;margin:18px 0;font-size:14.5px;line-height:1.72}
+.call b{display:block;margin-bottom:4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-family:var(--mono)}
+.call.warn{border-color:var(--orange);background:var(--orange-soft)}
+.call.danger{border-color:var(--red);background:var(--red-soft)}
+.call.note{border-color:var(--blue);background:var(--blue-soft)}
+.call.gold{border-color:var(--gold);background:var(--gold-soft)}
+.call p{margin:0 0 8px}
+.call p:last-child{margin:0}
+
+/* ---------- grids ---------- */
+.split{display:grid;gap:16px}
+.split.c2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.split.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.split.c4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.pane{border:1px solid var(--line);border-radius:11px;padding:15px 16px;background:#fdfefe}
+.pane h5{margin:0 0 9px;font:700 12.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft)}
+.pane.good{border-color:rgba(10,143,131,.4);background:#f5fdfb}
+.pane.badp{border-color:rgba(194,77,66,.35);background:#fff8f7}
+.pane .tagline{display:inline-block;font:700 10px/1 var(--mono);letter-spacing:.1em;padding:4px 7px;border-radius:4px;margin-bottom:9px}
+.pane.good .tagline{background:var(--teal);color:#fff}
+.pane.badp .tagline{background:var(--red);color:#fff}
+
+/* ---------- bit strip ---------- */
+.bits{display:flex;gap:3px;flex-wrap:wrap;margin:8px 0}
+.bt{width:31px;text-align:center;font:600 12.5px/1 var(--mono);border-radius:4px;padding:7px 0;border:1px solid var(--line-2);background:#fff;color:#8496a0;transition:.18s}
+.bt.on{background:var(--teal);border-color:var(--teal-2);color:#fff}
+.bt.tgt{outline:2px solid var(--orange);outline-offset:1px}
+.bt.changing{background:var(--orange);border-color:var(--orange-2);color:#fff}
+.bt.pad{background:#eef2f1;color:#b3c0c6}
+.bitrow{display:flex;align-items:center;gap:10px;margin:7px 0}
+.bitrow .rl{min-width:104px;font:600 11.5px/1 var(--mono);color:var(--muted);text-align:right}
+.bitidx{display:flex;gap:3px}
+.bitidx span{width:31px;text-align:center;font:600 9.5px/1 var(--mono);color:#9fb0b6}
+
+/* ---------- memory blocks ---------- */
+.stack{display:flex;gap:4px;flex-wrap:wrap;align-items:flex-end;margin:10px 0}
+.blk{border:1.5px solid var(--teal);border-radius:6px;padding:8px 10px;min-width:74px;text-align:center;background:var(--teal-soft);font:600 12px/1.35 var(--mono);color:var(--teal-2);position:relative}
+.blk .off{position:absolute;top:-19px;left:50%;transform:translateX(-50%);font-size:9.5px;color:var(--muted);white-space:nowrap;font-weight:600}
+.blk.pad{border-style:dashed;border-color:#b9c8cd;background:#eef2f1;color:#93a4ab}
+.blk.hot{border-color:var(--orange);background:var(--orange-soft);color:var(--orange-2)}
+.blk.err{border-color:var(--red);background:var(--red-soft);color:var(--red)}
+.blk.wide{min-width:112px}
+.blk.slim{min-width:44px}
+
+/* ---------- address ruler ---------- */
+.ruler{position:relative;height:96px;margin:20px 0 6px;border-bottom:2px solid var(--line-2)}
+.ruler .tick{position:absolute;bottom:0;width:1px;height:11px;background:var(--line-2)}
+.ruler .tick.maj{height:18px;background:var(--ink-soft)}
+.ruler .lab{position:absolute;bottom:22px;transform:translateX(-50%);font:600 10px/1 var(--mono);color:var(--muted);white-space:nowrap}
+.ruler .cell{position:absolute;bottom:20px;height:52px;border:1.5px solid var(--teal);border-radius:5px;background:rgba(53,212,192,.16);display:flex;align-items:center;justify-content:center;font:700 11.5px/1 var(--mono);color:var(--teal-2)}
+.ruler .cell.wrong{border-color:var(--red);background:rgba(194,77,66,.12);color:var(--red)}
+.ruler .ptr{position:absolute;top:-2px;transform:translateX(-50%);text-align:center;transition:left .34s cubic-bezier(.4,1.4,.5,1)}
+.ruler .ptr .ar{font-size:17px;line-height:.7;color:var(--orange)}
+.ruler .ptr .nm{font:700 10.5px/1 var(--mono);color:var(--orange-2);background:var(--orange-soft);border:1px solid var(--orange);padding:3px 6px;border-radius:4px;white-space:nowrap}
+
+/* ---------- controls ---------- */
+.ctl{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:14px 0}
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:8px;overflow:hidden;background:#fff}
+.seg button{padding:8px 13px;border:0;border-right:1px solid var(--line);background:transparent;color:var(--muted);font:600 12px/1 var(--mono);cursor:pointer;transition:.16s}
+.seg button:last-child{border-right:0}
+.seg button:hover{background:#f0f5f3;color:var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--navy);color:var(--teal-bright)}
+.ctl label{font:600 11.5px/1 var(--mono);color:var(--muted);letter-spacing:.05em}
+input[type=range]{width:170px;accent-color:var(--teal)}
+.btn{padding:9px 15px;border:1px solid var(--teal);background:var(--teal);color:#fff;border-radius:8px;font:600 13px/1 var(--sans);cursor:pointer;transition:.16s}
+.btn:hover{background:var(--teal-2)}
+.btn.ghost{background:transparent;color:var(--teal-2)}
+.btn.ghost:hover{background:var(--teal-soft)}
+.btn.o{border-color:var(--orange);background:var(--orange)}
+.btn.o:hover{background:var(--orange-2)}
+.btn.r{border-color:var(--red);background:var(--red)}
+.btn.r:hover{background:#a83f36}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.readout{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.ro{border:1px solid var(--line);border-radius:8px;padding:9px 13px;background:#fbfdfc;min-width:118px}
+.ro span{display:block;font:600 9.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+.ro b{font:700 15px/1.2 var(--mono);color:var(--navy)}
+.ro b.acc{color:var(--teal-2)}
+.ro b.o{color:var(--orange-2)}
+.ro b.r{color:var(--red)}
+
+/* ---------- tables ---------- */
+.tbl{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px}
+.tbl th{text-align:left;padding:9px 11px;background:var(--navy);color:#d6e8ec;font:600 11.5px/1.4 var(--mono);letter-spacing:.04em}
+.tbl td{padding:8px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl tr:nth-child(even) td{background:#fafcfb}
+.tbl code{color:var(--teal-2);font-weight:600}
+.tbl .yes{color:var(--teal);font-weight:700}
+.tbl .no{color:var(--red);font-weight:700}
+.tbl .mid{color:var(--orange-2);font-weight:700}
+.tbl td.num,.tbl th.num{font-family:var(--mono);text-align:right}
+
+/* ---------- misc ---------- */
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:20px;font:600 11.5px/1 var(--mono);border:1px solid var(--line-2);background:#fff;color:var(--ink-soft)}
+.pill.t{background:var(--teal-soft);border-color:rgba(10,143,131,.35);color:var(--teal-2)}
+.pill.o{background:var(--orange-soft);border-color:rgba(220,122,43,.35);color:var(--orange-2)}
+.pill.r{background:var(--red-soft);border-color:rgba(194,77,66,.3);color:var(--red)}
+.pill.b{background:var(--blue-soft);border-color:rgba(47,111,208,.3);color:var(--blue)}
+.arrowflow{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap;margin:12px 0}
+.af{flex:1 1 150px;border:1px solid var(--line);border-radius:9px;padding:11px 12px;background:#fff}
+.af b{display:block;font:700 12px/1.4 var(--mono);color:var(--navy);margin-bottom:4px}
+.af span{font-size:12.5px;color:var(--muted);line-height:1.5}
+.afx{align-self:center;color:var(--orange);font-size:19px;font-weight:700}
+.af.hot{border-color:var(--orange);background:var(--orange-soft)}
+.af.cool{border-color:rgba(10,143,131,.4);background:#f5fdfb}
+kbd{padding:2px 6px;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:4px;background:#fff;font:600 11px/1 var(--mono)}
+.hr{height:1px;background:var(--line);margin:40px 0;border:0}
+.foot{border-top:1px solid var(--line);padding-top:24px;color:var(--muted);font-size:13.5px}
+.reveal{opacity:0;transform:translateY(14px);transition:opacity .5s ease,transform .5s ease}
+.reveal.in{opacity:1;transform:none}
+
+/* clean mode for screenshots */
+body.clean .topbar,body.clean .sidebar,body.clean .progress{display:none}
+body.clean .main{margin:0;padding:26px 20px}
+body.clean .fig{box-shadow:none;break-inside:avoid}
+body.clean .ctl,body.clean .fig-ops{display:none}
+
+@media (max-width:1180px){
+  .split.c4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .split.c3{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:920px){
+  .sidebar{transform:translateX(-100%);transition:transform .22s;box-shadow:var(--shadow)}
+  .sidebar.open{transform:none}
+  .main{margin-left:0;padding:26px 18px 70px}
+  .menu-button{display:block}
+  .split.c2,.split.c3,.split.c4{grid-template-columns:1fr}
+  .hero{padding:30px 24px}
+  .hero h1{font-size:28px}
+  h2{font-size:24px}
+}
+@media print{
+  .topbar,.sidebar,.progress,.ctl,.fig-ops{display:none}
+  .main{margin:0;padding:0}
+  .fig{break-inside:avoid;box-shadow:none}
+}
+</style>
+</head>
+<body>
+<div class="progress"><i id="progbar"></i></div>
+
+<header class="topbar">
+  <button class="menu-button" id="menuBtn" aria-label="目录"><span></span><span></span><span></span></button>
+  <div class="brand">嵌入式 C <b>//</b> 图解</div>
+  <div class="topbar-meta">
+    <button class="chipbtn" id="cleanBtn" aria-pressed="false">纯净模式</button>
+    <button class="chipbtn" id="foldBtn" aria-pressed="false">折叠代码</button>
+  </div>
+</header>
+
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-inner">
+    <p class="side-label">目录</p>
+    <nav id="toc">
+      <a class="nav-link" href="#intro"><i>00</i>前言 · 十句话速览</a>
+      <a class="nav-link" href="#s1"><i>01</i>为什么到处都是 uint32_t</a>
+      <a class="nav-link" href="#s2"><i>02</i>位操作</a>
+      <a class="nav-link" href="#s3"><i>03</i>多行宏与 do{...}while(0)</a>
+      <a class="nav-link" href="#s4"><i>04</i>条件编译</a>
+      <a class="nav-link" href="#s5"><i>05</i>extern：声明与定义</a>
+      <a class="nav-link" href="#s6"><i>06</i>typedef</a>
+      <a class="nav-link" href="#s7"><i>07</i>指针：嵌入式 C 的灵魂</a>
+      <div class="nav-sub">
+        <a href="#s7-1">7.1 指针里装的是地址，不是数据</a>
+        <a href="#s7-2">7.2 指针占多大？类型决定什么</a>
+        <a href="#s7-3">7.3 步长：一步走多远</a>
+        <a href="#s7-4">7.4 数组名不是指针变量</a>
+        <a href="#s7-5">7.5 const 与指针</a>
+        <a href="#s7-6">7.6 二级指针与传址调用</a>
+        <a href="#s7-7">7.7 函数指针与回调表</a>
+        <a href="#s7-8">7.8 四种翻车现场</a>
+        <a href="#s7-9">7.9 volatile：为什么必须它</a>
+        <a href="#s7-10">7.10 通向 STM32 的最后一步</a>
+      </div>
+      <a class="nav-link" href="#s8"><i>08</i>结构体：把数据打包</a>
+      <div class="nav-sub">
+        <a href="#s8-1">8.1 结构体是一块连续内存</a>
+        <a href="#s8-2">8.2 对齐与填充：为什么是 12 不是 6</a>
+        <a href="#s8-3">8.3 offsetof 与手册偏移对照</a>
+        <a href="#s8-4">8.4 结构体指针与 -&gt;</a>
+        <a href="#s8-5">8.5 传值还是传指针</a>
+        <a href="#s8-6">8.6 位域为什么不能映射寄存器</a>
+        <a href="#s8-7">8.7 收尾：结构体落到硬件地址上</a>
+      </div>
+      <a class="nav-link" href="#s9"><i>09</i>代码规范</a>
+      <a class="nav-link" href="#s10"><i>10</i>总结与心法</a>
+    </nav>
+  </div>
+</aside>
+
+<main class="main"><div class="wrap">
+
+<div class="hero">
+  <h1>嵌入式 <em>C 语言</em> 知识补充<br>图解版</h1>
+  <p>这一版把重心放回 C 语言本身。第七、八两章重写：指针和结构体先用<em>标准、可编译、能跑</em>的代码讲透，寄存器映射只在最后作为「已学语法的综合应用」出现一次。全部 34 段示例都在本机 <code>gcc 15.2</code> 上编译运行过，输出是实测的，编译器报错也是原话。</p>
+  <div class="hero-meta">
+    <span class="hm">gcc 15.2 · -std=c11 -Wall -Wextra</span>
+    <span class="hm">34 段可运行示例</span>
+    <span class="hm">实测输出 + 真实报错</span>
+    <span class="hm warn">本机 64 位 · 已标注 STM32 32 位差异</span>
+  </div>
+</div>
+
+<section id="intro">
+  <div class="sec-tag"><s></s>前言</div>
+  <h2>语法都认识，但说不出它用在哪</h2>
+  <p class="lead">很多同学学完 C 语言课本，面对库里满屏的 <code>uint32_t</code>、<code>volatile</code>、<code>do{...}while(0)</code> 依然一头雾水。本文给每个语法点都回答一个问题：<b>在 STM32 里它究竟用在哪</b>。而第七、八章回答的是另一个更基础的问题：<b>这个语法本身到底是什么</b>——不借助任何硬件地址也能讲清楚，讲清楚了，硬件那一层自然通。</p>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 0-1</span><h4>十句话速览：这一篇到底讲什么</h4></div>
+    <div class="fig-body">
+      <div class="split c2">
+        <div class="af cool"><b>① 定长类型</b><span><code>uint32_t</code> 宽度写死，换平台不「位宽漂移」。</span></div>
+        <div class="af cool"><b>② 位操作</b><span>与清零、或置位、异或翻转；<code>1u &lt;&lt; n</code> 造掩码。</span></div>
+        <div class="af cool"><b>③ 宏</b><span>预处理期纯文本替换；语句型用 <code>do{...}while(0)</code>，表达式型整体加括号。</span></div>
+        <div class="af cool"><b>④ 条件编译</b><span>不满足条件的分支连机器码都不生成。</span></div>
+        <div class="af cool"><b>⑤ extern</b><span>声明进 <code>.h</code>，定义进 <code>.c</code>，定义全工程唯一。</span></div>
+        <div class="af cool"><b>⑥ typedef</b><span>给类型起名字，让 <code>GPIO_TypeDef</code> 直接当类型用。</span></div>
+        <div class="af"><b>⑦ 指针</b><span>地址 + 类型两件事；类型决定读多宽、走多远，不决定指针本身多大。</span></div>
+        <div class="af"><b>⑧ 结构体</b><span>一块连续内存 + 成员偏移；偏移可算，所以能对照手册。</span></div>
+        <div class="af"><b>⑨ 规范</b><span>代码首先是写给人看的。</span></div>
+        <div class="af hot"><b>心法</b><span>每个语法点都要能回答「它用在哪」。</span></div>
+      </div>
+    </div>
+    <div class="fig-note"><b>读法建议：</b>第 7、8 章是重写过的两章，每一小节都是「一段能跑的代码 → 实测输出 → 一张图 → 一句结论」。想截图发博客的话，右上角「纯净模式」会去掉页头页脚，每张卡片就是一张独立配图。</div>
+  </div>
+
+  <div class="call note">
+    <b>关于本文的实测环境</b>
+    <p>本机是 64 位 Windows + w64devkit gcc 15.2，跑不出 32 位目标，所以所有示例都在 <b>x86-64</b> 上编译运行。这带来两处与 STM32 不同的地方，我在每一处都单独标了出来：</p>
+    <p>① 指针大小：本机 8 字节，STM32F407 是 4 字节；② <code>sizeof(long)</code>：本机 4 字节，64 位 Linux 是 8 字节。恰好这本身就是第 1 章「位宽漂移」的活教材——<b>凡是依赖具体宽度的地方，就写定长类型</b>。</p>
+  </div>
+</section>
+
+<section id="s1">
+  <div class="sec-tag"><s></s>第一章</div>
+  <h2>一、为什么到处都是 uint32_t</h2>
+  <p class="lead">C 标准只规定了每种整数<em>至少</em>能表示多大，没规定它到底占几个字节。<code>typedef</code> 造出一批<b>宽度写死</b>的名字，把「猜」变成「保证」。</p>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 1-1</span><h4>同一份代码，编译器替你决定的宽度可能不一样</h4></div>
+    <div class="fig-body">
+      <div class="arrowflow">
+        <div class="af"><b>8 位单片机</b><span><code>int</code> = 2 字节<br>指针 = 2 字节</span></div>
+        <div class="af"><b>STM32F407</b><span><code>int</code> = 4 字节<br>指针 = <em>4</em> 字节</span></div>
+        <div class="af"><b>本机 x86-64</b><span><code>int</code> = 4 字节<br>指针 = <em>8</em> 字节</span></div>
+        <div class="af"><b>64 位 Linux</b><span><code>long</code> = 8 字节<br>（Windows 上是 4）</span></div>
+        <div class="af hot"><b>uint32_t</b><span>到处都<b>恰好 32 位</b><br>到处都 4 字节</span></div>
+      </div>
+      <div class="fig-note" style="margin:14px -20px -20px;border-radius:0">
+        这就是「位宽漂移」。一个把外设基地址 <code>0x40010800</code> 存进 <code>int</code> 的程序，在 <code>int</code> 只有 16 位的平台上会直接被截断——而且换编译器才暴露，最难查。
+      </div>
+    </div>
+  </div>
+
+  <div class="split c2">
+    <div>
+      <h4>实测：让编译器自己报出宽度</h4>
+      <div class="code"><div class="code-bar"><span class="fn">t01_widths.c</span><span class="cmd">gcc -std=c11 -Wall t01_widths.c &amp;&amp; ./t01_widths</span></div><pre><code class="c">#include &lt;stdio.h&gt;
+#include &lt;stdint.h&gt;
+#include &lt;limits.h&gt;
+
+int main(void)
+{
+    /* C 标准只规定“至少多少位”，没规定具体是多少 */
+    printf("CHAR_BIT   = %d bits\n", CHAR_BIT);
+    printf("sizeof(short)     = %zu\n", sizeof(short));
+    printf("sizeof(int)       = %zu\n", sizeof(int));
+    printf("sizeof(long)      = %zu\n", sizeof(long));
+    printf("sizeof(long long) = %zu\n", sizeof(long long));
+    printf("sizeof(void *)    = %zu\n", sizeof(void *));
+
+    /* stdint.h 给的是承诺，不是猜测 */
+    printf("sizeof(uint8_t)  = %zu  range 0..%u\n",
+           sizeof(uint8_t),  UINT8_MAX);
+    printf("sizeof(uint16_t) = %zu  range 0..%u\n",
+           sizeof(uint16_t), UINT16_MAX);
+    printf("sizeof(uint32_t) = %zu  range 0..%lu\n",
+           sizeof(uint32_t), (unsigned long)UINT32_MAX);
+    return 0;
+}</code></pre></div>
+    </div>
+    <div>
+      <h4>本机输出（一次实测）</h4>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>CHAR_BIT   = 8 bits
+sizeof(short)     = 2
+sizeof(int)       = 4
+sizeof(long)      = 4
+sizeof(long long) = 8
+sizeof(void *)    = 8        <span class="dim">&larr; STM32 上是 4</span>
+
+sizeof(uint8_t)  = 1  range 0..255
+sizeof(uint16_t) = 2  range 0..65535
+sizeof(uint32_t) = 4  range 0..4294967295</pre></div>
+      <div class="call gold">
+        <b>顺手记住 %zu</b>
+        <p><code>sizeof</code> 的类型是 <code>size_t</code>，在 64 位上是 8 字节。用 <code>%d</code> 打印它，在 32 位平台凑巧对，在 64 位平台是未定义行为。<code>%zu</code> 才是配对的写法——这也是「别依赖具体宽度」的一部分。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 1-2</span><h4>stdint.h 速查：什么时候用哪一个</h4></div>
+    <div class="fig-body">
+      <table class="tbl">
+        <thead><tr><th>类型</th><th>宽度</th><th>范围</th><th>嵌入式里典型用来装什么</th></tr></thead>
+        <tbody>
+          <tr><td><code>uint8_t</code></td><td class="num">8 bit</td><td class="num">0 ~ 255</td><td>串口字节、DMA 缓冲区、状态标志、寄存器里的 2 bit 字段</td></tr>
+          <tr><td><code>int8_t</code></td><td class="num">8 bit</td><td class="num">-128 ~ 127</td><td>有符号增量、PID 的误差项</td></tr>
+          <tr><td><code>uint16_t</code></td><td class="num">16 bit</td><td class="num">0 ~ 65 535</td><td>ADC 原始值（12 位）、PWM 比较值、定时器 ARR</td></tr>
+          <tr><td><code>uint32_t</code></td><td class="num">32 bit</td><td class="num">0 ~ 4 294 967 295</td><td><b>所有寄存器</b>、毫秒时间戳、地址</td></tr>
+          <tr><td><code>int32_t</code></td><td class="num">32 bit</td><td class="num">±21 亿</td><td>累加的脉冲计数、带符号运算</td></tr>
+          <tr><td><code>size_t</code></td><td class="num">= 指针宽度</td><td class="num">非负</td><td><code>sizeof</code> 的结果、缓冲区长度、下标</td></tr>
+          <tr><td><code>uintptr_t</code></td><td class="num">= 指针宽度</td><td class="num">非负</td><td>唯一适合「把地址当整数存起来」的类型</td></tr>
+        </tbody>
+      </table>
+      <div class="call">
+        <b>结论</b>
+        <p>位运算、寄存器、协议解析、跨平台存储——一律定长类型，且<b>以无符号为主</b>。理由见第二章：补码对负数要做三步，而位操作根本不该碰符号位。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="s2">
+  <div class="sec-tag"><s></s>第二章</div>
+  <h2>二、位操作</h2>
+  <p class="lead">六个运算符，其实只有三句话：<em>与 0 清零</em>、<em>或 1 置位</em>、<em>异或翻转</em>。剩下的 <code>~</code> 和移位，都是用来<em>造掩码</em>的。</p>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 2-1</span><h4>六个位运算符，各自的「岗位职责」</h4></div>
+    <div class="fig-body">
+      <div class="split c3">
+        <div class="pane good"><h5>&amp; 按位与</h5><p style="font-size:13.5px;margin:0">全 1 才 1。<b>和 0 相与必清零，和 1 相与保原样</b>。<br>职责：把指定位<em>清零</em>。</p></div>
+        <div class="pane good"><h5>| 按位或</h5><p style="font-size:13.5px;margin:0">有 1 则 1。<b>和 1 相或被置 1，和 0 相或不变</b>。<br>职责：把指定位置 <em>1</em>。</p></div>
+        <div class="pane good"><h5>^ 按位异或</h5><p style="font-size:13.5px;margin:0">不同为 1，相同为 0。<br>职责：<em>翻转</em>指定位；也用来快速判断奇偶。</p></div>
+        <div class="pane"><h5>~ 按位取反</h5><p style="font-size:13.5px;margin:0">0/1 全部互换。<br>职责：把「第 n 位为 1」的掩码翻成「除第 n 位外全 1」，配合 <code>&amp;</code> 清零。</p></div>
+        <div class="pane"><h5>&lt;&lt; 左移</h5><p style="font-size:13.5px;margin:0"><code>1u &lt;&lt; n</code> 造出第 n 位为 1 的掩码；<code>x &lt;&lt; n</code> 等价乘 2ⁿ。</p></div>
+        <div class="pane"><h5>&gt;&gt; 右移</h5><p style="font-size:13.5px;margin:0">把目标位移到最低位，再 <code>&amp; 1u</code> 就是「读某一位」。</p></div>
+      </div>
+    </div>
+    <div class="fig-note"><b>记忆锚点：</b>掩码里 <b>0 是「别动」还是「清掉」取决于用哪个运算符</b>——<code>&amp;</code> 的 0 清掉、1 保留；<code>|</code> 的 1 置位、0 保留；<code>^</code> 的 1 翻转、0 保留。</div>
+  </div>
+
+  <h3 id="s2-1">2.1 为什么位运算要用无符号数</h3>
+  <p>位运算符作用在<em>补码</em>上。正数的原码、反码、补码三者相同，所以「看二进制就是看真值」；负数要绕三步，符号位还会污染右移。</p>
+
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">t02_complement.c</span><span class="cmd">gcc -std=c11 -O0 t02_complement.c</span></div><pre><code class="c">#include &lt;stdio.h&gt;
+#include &lt;stdint.h&gt;
+
+int main(void)
+{
+    int16_t  n   = -5;              /* 机器里存的是补码 */
+    uint16_t raw = (uint16_t)n;     /* 不改位，只换个看法 */
+
+    printf("int16_t n = -5 is stored as bits:\n");
+    for (int i = 15; i &gt;= 0; i--) {
+        putchar(((raw &gt;&gt; i) &amp; 1u) ? '1' : '0');
+        if (i % 4 == 0 &amp;&amp; i != 0) putchar(' ');
+    }
+    printf("   = 0x%04X\n", raw);
+
+    /* 有符号右移复制符号位，无符号右移补 0 */
+    int32_t  s = -1;
+    uint32_t u = 0xFFFFFFFFu;
+    printf("(-1 &gt;&gt; 8)        = 0x%08lX\n",
+           (unsigned long)(uint32_t)(s &gt;&gt; 8));
+    printf("(0xFFFFFFFFu &gt;&gt; 8) = 0x%08lX\n",
+           (unsigned long)(u &gt;&gt; 8));
+    return 0;
+}</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout</div><pre>int16_t n = -5 is stored as bits:
+<span class="em">1111 1111 1111 1011</span>   = 0xFFFB
+
+sign-magnitude  : 1000 0000 0000 0101
+one's complement: 1111 1111 1111 1010
+two's complement: <span class="ok">1111 1111 1111 1011</span>  &lt;-- what the machine keeps
+
+(-1 &gt;&gt; 8)          = 0x<span class="bad">FFFFFFFF</span>   <span class="dim">算术右移，高位补符号</span>
+(0xFFFFFFFFu &gt;&gt; 8) = 0x<span class="ok">00FFFFFF</span>   <span class="dim">逻辑右移，高位补 0</span></pre></div>
+      <div class="call warn">
+        <b>这就是「移位一律用无符号」的原因</b>
+        <p>想把高 8 位挪下来，用 <code>int</code> 会得到 <code>0xFFFFFFFF</code>——数据没了。写成 <code>(uint32_t)x &gt;&gt; 8</code> 才对。另外 <code>1 &lt;&lt; 31</code> 在 <code>int</code> 上是<em>未定义行为</em>（符号位溢出），正确写法是 <code>1u &lt;&lt; 31</code>。</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 id="s2-2">2.2 实验台：改一位，不打扰其他位</h3>
+  <p>下面这块可以直接点。改数值、换运算符、挪位号，二进制竖式、十六进制和对应的 C 语句会同步更新。</p>
+
+  <div class="fig reveal">
+    <div class="fig-head">
+      <span class="fig-no">图 2-2</span><h4>位操作实验台（16 位）</h4>
+      <div class="fig-ops"><button class="chipbtn" id="bitlab-reset" style="color:#9fd8cf;border-color:#36515d">重置</button></div>
+    </div>
+    <div class="fig-body">
+      <div class="ctl">
+        <label>运算符</label>
+        <div class="seg" id="bitlab-op">
+          <button data-op="and" aria-pressed="true">&amp; 清零</button>
+          <button data-op="or" aria-pressed="false">| 置位</button>
+          <button data-op="xor" aria-pressed="false">^ 翻转</button>
+          <button data-op="get" aria-pressed="false">&gt;&gt; &amp; 1 读</button>
+        </div>
+        <label>位号 n</label>
+        <input type="range" id="bitlab-n" min="0" max="15" value="6">
+        <b class="mono" id="bitlab-nlab" style="font-family:var(--mono);color:var(--orange-2)">6</b>
+      </div>
+      <p class="mini" style="margin:16px 0 4px">点任意一格可以直接改这个 16 位值</p>
+      <div id="bitlab-idx" class="bitidx"></div>
+      <div class="bitrow"><span class="rl">temp</span><div id="bitlab-value" class="bits"></div><span class="mono" id="bitlab-value-hex" style="color:var(--muted);font-size:12px"></span></div>
+      <div class="bitrow"><span class="rl">掩码</span><div id="bitlab-mask" class="bits"></div><span class="mono" id="bitlab-mask-hex" style="color:var(--muted);font-size:12px"></span></div>
+      <div class="bitrow"><span class="rl">结果</span><div id="bitlab-result" class="bits"></div><span class="mono" id="bitlab-result-hex" style="color:var(--navy);font-weight:700;font-size:12px"></span></div>
+
+      <div class="split c2" style="margin-top:18px">
+        <div>
+          <p class="mini">这一条操作写出来就是</p>
+          <div class="code" style="margin-top:6px"><div class="code-bar"><span class="fn">同步生成的 C 语句</span></div><pre><code class="c" id="bitlab-code">temp &amp;= (uint16_t)~(1u &lt;&lt; 6);</code></pre></div>
+        </div>
+        <div>
+          <p class="mini">读到的结论</p>
+          <div class="readout" style="margin-top:6px">
+            <div class="ro"><span>被改的位</span><b id="bitlab-b0">—</b></div>
+            <div class="ro"><span>其余 15 位</span><b id="bitlab-b1" class="acc">不变</b></div>
+          </div>
+          <p style="font-size:13.5px;color:var(--muted);margin-top:8px" id="bitlab-explain">掩码 <code>~(1u&lt;&lt;6)</code> 只有第 6 位是 0，其余全 1；与上它，第 6 位必清零，其余位与 1 相与保持原样。</p>
+        </div>
+      </div>
+    </div>
+    <div class="fig-note"><b>为什么掩码要转成 uint16_t：</b><code>~(1u &lt;&lt; 6)</code> 的结果是 32 位全 1 除了第 6 位。直接 <code>temp &amp;= ~(1u &lt;&lt; 6)</code> 结果没错（会隐式截断），但语义上不干净；写 <code>(uint16_t)~(1u &lt;&lt; 6)</code> 或干脆把 <code>temp</code> 声明成 <code>uint32_t</code>，才不会有「宽度从哪来」的疑问。</div>
+  </div>
+
+  <h3 id="s2-3">2.3 实测：把竖式跑一遍</h3>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">t02_bits.c</span><span class="cmd">gcc -std=c11 -Wall t02_bits.c</span></div><pre><code class="c">#include &lt;stdio.h&gt;
+#include &lt;stdint.h&gt;
+
+/* 打印 16 位二进制，每 4 位一个空格，方便对眼 */
+static void print_bin16(const char *tag, uint16_t v)
+{
+    printf("%-10s", tag);
+    for (int i = 15; i &gt;= 0; i--) {
+        putchar(((v &gt;&gt; i) &amp; 1u) ? '1' : '0');
+        if (i % 4 == 0 &amp;&amp; i != 0) putchar(' ');
+    }
+    printf("   0x%04X\n", v);
+}
+
+int main(void)
+{
+    uint16_t temp = 0x0033u;        /* 0000 0000 0011 0011 */
+    print_bin16("temp", temp);
+
+    temp &amp;= (uint16_t)~(1u &lt;&lt; 5);   /* 清第 5 位 */
+    print_bin16("  after &amp;=", temp);
+    temp |= (uint16_t)(1u &lt;&lt; 5);    /* 置第 5 位 */
+    print_bin16("  after |=", temp);
+    temp ^= (uint16_t)(1u &lt;&lt; 5);    /* 翻转 */
+    print_bin16("  after ^=", temp);
+
+    /* 多位字段：先清后写，一行搞定 */
+    uint32_t cr = 0x77777777u;
+    uint32_t mask = 0xFu &lt;&lt; 8, val = 0x3u &lt;&lt; 8;
+    cr = (cr &amp; ~mask) | val;        /* 第 8~11 位写成 0x3 */
+    printf("field write: 0x%08lX\n", (unsigned long)cr);
+    return 0;
+}</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout</div><pre>temp      0000 0000 0011 0011   0x0033
+  after &amp;= 0000 0000 0001 0011   0x<span class="ok">0013</span>   <span class="dim">bit5 清了</span>
+  after |= 0000 0000 0011 0011   0x<span class="ok">0033</span>   <span class="dim">bit5 回来了</span>
+  after ^= 0000 0000 0001 0011   0x<span class="ok">0013</span>   <span class="dim">又翻掉</span>
+
+field write: 0x7777<span class="em">73</span>77</pre></div>
+      <div class="fig reveal" style="margin-top:14px">
+        <div class="fig-head"><span class="fig-no">图 2-3</span><h4>多位字段写入：为什么必须「先清后写」</h4></div>
+        <div class="fig-body">
+          <div class="bitrow"><span class="rl">原值 CR</span><div class="bits" data-static="0x7777" data-width="16" data-hl="8-11"></div></div>
+          <div class="bitrow"><span class="rl">清掉字段</span><div class="bits" data-static="0x7077" data-width="16" data-hl="8-11" data-dim="1"></div></div>
+          <div class="bitrow"><span class="rl">写入 0x3</span><div class="bits" data-static="0x7377" data-width="16" data-hl="8-11" data-good="1"></div></div>
+          <p style="font-size:13.5px;color:var(--muted);margin:10px 0 0">只写 <code>cr |= val</code> 会怎样？原来那几位是 1 的地方清不掉，字段变成 0x7 而不是 0x3。<b>多位字段永远先 <code>&amp;= ~mask</code> 再 <code>|= val</code></b>；单一位才有资格只写一步。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="call note">
+    <b>读—改—写（Read-Modify-Write）</b>
+    <p>上面每一步，硬件实际经历的是「读出整个 32 位 → 改目标位 → 整体写回」。既然寄存器内容随时可能被硬件本身改动，操作它的变量就必须声明为 <code>volatile</code>——这件事在 <a class="inline" href="#s7-9">7.9 节</a>用汇编实证。</p>
+  </div>
+</section>
+
+<section id="s3">
+  <div class="sec-tag"><s></s>第三章</div>
+  <h2>三、多行宏与 <code>do{...}while(0)</code></h2>
+  <p class="lead">宏不是函数，是<em>预处理期的文本替换</em>。它不知道类型、不管优先级、不检查参数求值了几次。三条规矩能挡掉绝大多数事故，最后一条挡不掉的要记住。</p>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 3-1</span><h4>一次真实的翻车：SQUARE(2+3) 为什么等于 11</h4></div>
+    <div class="fig-body">
+      <div class="split c2">
+        <div class="pane badp">
+          <span class="tagline">没有括号保护</span>
+          <div style="font-family:var(--mono);font-size:13px;line-height:2">
+            <div>#define SQUARE_BAD(x)  x * x</div>
+            <div>SQUARE_BAD(2+3)</div>
+            <div style="padding-left:18px;color:var(--red)">→ 2 + 3 * 2 + 3</div>
+            <div style="padding-left:18px;color:var(--red)">→ 2 + <b>6</b> + 3</div>
+            <div style="padding-left:18px">= <b style="font-size:19px;color:var(--red)">11</b></div>
+          </div>
+          <p style="font-size:13px;color:var(--muted);margin:8px 0 0"><code>*</code> 的优先级高于 <code>+</code>，参数被拆开分别参与运算。</p>
+        </div>
+        <div class="pane good">
+          <span class="tagline">参数与整体都加括号</span>
+          <div style="font-family:var(--mono);font-size:13px;line-height:2">
+            <div>#define SQUARE_OK(x)  ((x) * (x))</div>
+            <div>SQUARE_OK(2+3)</div>
+            <div style="padding-left:18px;color:var(--teal-2)">→ ((2+3)) * ((2+3))</div>
+            <div style="padding-left:18px;color:var(--teal-2)">→ 5 * 5</div>
+            <div style="padding-left:18px">= <b style="font-size:19px;color:var(--teal-2)">25</b></div>
+          </div>
+          <p style="font-size:13px;color:var(--muted);margin:8px 0 0">参数加括号防优先级，整体加括号防「<code>1 &lt;&lt; SQUARE(x)</code>」这类外部运算抢位。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h3 id="s3-1">3.1 为什么还要套 do-while</h3>
+  <p>括号解决的是「表达式」。当宏展开成<em>多条语句</em>时，问题换了一副面孔：放进不带大括号的 <code>if</code> 里，尾巴上那个分号会变成一条独立语句，把 <code>else</code> 的配对关系炸掉。</p>
+
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">t03_macro_bad.c</span><span class="cmd">不带 do-while —— 编译不过</span></div><pre><code class="c">int main(void)
+{
+    int led = 0, log_on = 0;
+#define BLINK_BAD() { led = 1; log_on = 1; }
+    if (led == 0)
+        BLINK_BAD();      /* 展开成 { ... };  分号多余 */
+    else
+        log_on = 0;
+    return led + log_on;
+}</code></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot err"></span>gcc stderr · exit 1</div><pre class="bad">t03_macro_bad.c: In function 'main':
+t03_macro_bad.c:8:5: error: 'else' without a previous 'if'
+    8 |     else
+      |     ^~~~</pre></div>
+    </div>
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">t03_macro.c</span><span class="cmd">gcc -std=c11 -Wall t03_macro.c</span></div><pre><code class="c">int led = 0, log_on = 0;
+#define BLINK() do { led = 1; log_on = 1; } while (0)
+
+if (led == 0)
+    BLINK();          /* 分号是 do-while 语法要求的结尾，
+                         不是独立的空语句 */
+else
+    printf("  this else is still matched\n");</code></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout</div><pre>SQUARE_BAD(2+3) = 11
+  expands to    : 2 + 3 * 2 + 3 = 11   &lt;- precedence stole the answer
+SQUARE_OK(2+3)  = 25
+  expands to    : ((2 + 3) * (2 + 3)) = 25
+
+-- a multi-statement macro inside a bare if, wrapped in do-while --
+  <span class="ok">this else is still matched</span>
+  led=1 log_on=1</pre></div>
+    </div>
+  </div>
+
+  <div class="call">
+    <b>do-while(0) 到底做了什么</b>
+    <p>它把一串语句包成<b>一条语句</b>，同时不产生任何循环或跳转开销（条件恒为 0，编译器直接消掉）。于是宏在 <code>if</code> / <code>else</code> / 循环 / 标签后面，行为都跟普通函数调用一模一样。</p>
+  </div>
+
+  <h3 id="s3-2">3.2 语句型 vs 表达式型：分界线在哪</h3>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">t03_macro_arg.c</span><span class="cmd">规范写法模板</span></div><pre><code class="c">/* 语句型：要执行，不返回值 —— 用 do-while */
+#define SET_BIT(reg, bit)    do { (reg) |=  (1u &lt;&lt; (bit)); } while (0)
+#define CLR_BIT(reg, bit)    do { (reg) &amp;= ~(1u &lt;&lt; (bit)); } while (0)
+#define TOGGLE_BIT(reg, bit) do { (reg) ^=  (1u &lt;&lt; (bit)); } while (0)
+
+/* 表达式型：要返回值 —— 不能用 do-while，整体加括号 */
+#define GET_BIT(reg, bit)    ((((reg) &gt;&gt; (bit)) &amp; 1u))
+#define SQUARE(x)            ((x) * (x))</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>after SET     : 0x00000020
+after SET bit9: 0x00000220
+GET_BIT(r,9)= 1
+after TOGGLE  : 0x00000200
+after CLR     : 0x00000000
+
+<span class="em">-- the one thing parentheses cannot fix: side effects --</span>
+SQUARE(i++) expands to ((i++) * (i++)) -- i++ runs TWICE
+  result = <span class="bad">12</span>, i is now <span class="bad">5</span>   (a function would have left i == 4)</pre></div>
+      <div class="term"><div class="term-bar"><span class="dot warn"></span>gcc stderr · 真实警告</div><pre class="bad">t03_macro_arg.c:22:21: warning: operation on 'i' may be undefined
+ [-Wsequence-point]
+   22 |     int v = SQUARE(i++);
+      |                     ^
+t03_macro_arg.c:8:38: note: in definition of macro 'SQUARE'
+    8 | #define SQUARE(x)  ((x) * (x))</pre></div>
+    </div>
+  </div>
+  <div class="call danger">
+    <b>括号救不了的那一类</b>
+    <p>参数带副作用（<code>i++</code>、函数调用）时，宏把参数展开两次，副作用就跑两次，而且两次之间没有顺序点——这是<b>未定义行为</b>，编译器会直接警告你。唯一防线是：<b>带副作用的参数不要传给宏</b>，或者干脆写成函数。</p>
+  </div>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 3-2</span><h4>宏还是函数？一张决策表</h4></div>
+    <div class="fig-body">
+      <table class="tbl">
+        <thead><tr><th>场景</th><th>选谁</th><th>理由</th></tr></thead>
+        <tbody>
+          <tr><td>一行位操作、取最值、数组元素个数</td><td class="yes">宏</td><td>零调用开销，能在编译期算出常量</td></tr>
+          <tr><td>多条语句、需要中途 <code>return</code> 或变量声明</td><td class="yes">宏 + do-while</td><td>函数做不到「在调用者的作用域里插入语句」</td></tr>
+          <tr><td>逻辑超过 3 行、需要类型检查</td><td class="no">函数</td><td>宏不做类型检查，出错时展开后的报错极难读</td></tr>
+          <tr><td>需要下断点单步</td><td class="no">函数</td><td>宏没有可断点的实体</td></tr>
+          <tr><td>参数可能是表达式且可能带副作用</td><td class="no">函数</td><td>见上面 <code>-Wsequence-point</code></td></tr>
+        </tbody>
+      </table>
+      <div class="fig-note" style="margin:14px -20px -20px;border-radius:0"><b>顺带一句：</b>库里的 <code>GPIO_PIN_0</code> 这类「引脚编号」本质也是宏，真面目是 <code>((uint16_t)0x0001)</code>——它不是第 0 号，而是<b>第 0 位的掩码</b>。这就是为什么 <code>GPIO_WritePin</code> 传的是掩码而不是序号。</div>
+    </div>
+  </div>
+</section>
+
+<section id="s4">
+  <div class="sec-tag"><s></s>第四章</div>
+  <h2>四、条件编译</h2>
+  <p class="lead">不满足条件的分支在<em>预处理阶段就被整段丢掉</em>，连机器码都不生成——这是它和 <code>if</code> 的本质区别：<code>if</code> 是运行时选路，<code>#if</code> 是编译期裁剪。</p>
+
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">t04_cond.c</span><span class="cmd">改一下宏定义再编译，输出就变了</span></div><pre><code class="c">#include &lt;stdio.h&gt;
+
+#define SYS_SUPPORT_OS   0
+#define LOG_LEVEL        2
+#define BOARD_F407       1
+
+int main(void)
+{
+    printf("compiled in: bare-metal mode\n");
+
+#if SYS_SUPPORT_OS
+    printf("  [OS] critical section guard\n");  /* 整段丢弃 */
+#endif
+
+#if LOG_LEVEL &gt;= 1
+    printf("  LOG_LEVEL&gt;=1 : errors visible\n");
+#endif
+#if LOG_LEVEL &gt;= 2
+    printf("  LOG_LEVEL&gt;=2 : info visible\n");
+#endif
+#if LOG_LEVEL &gt;= 3
+    printf("  LOG_LEVEL&gt;=3 : verbose\n");       /* 看不到这行 */
+#endif
+
+#if defined(BOARD_F103)
+    printf("  target: STM32F103\n");
+#elif defined(BOARD_F407)
+    printf("  target: STM32F407\n");
+#else
+    printf("  target: unknown\n");
+#endif
+
+#ifdef DEBUG
+    printf("  debug printf: %d\n", 42);         /* 发布版自动消失 */
+#endif
+    return 0;
+}</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout</div><pre>compiled in: bare-metal mode
+  LOG_LEVEL&gt;=1 : errors visible
+  LOG_LEVEL&gt;=2 : info visible
+  target: STM32F407
+
+<span class="dim">（SYS_SUPPORT_OS / LOG_LEVEL&gt;=3 / DEBUG 三块
+  在预处理后就不存在于源码里了）</span></pre></div>
+      <div class="fig reveal">
+        <div class="fig-head"><span class="fig-no">图 4-1</span><h4>预处理流水线：哪些行活了下来</h4></div>
+        <div class="fig-body">
+          <div class="arrowflow">
+            <div class="af"><b>源码 .c</b><span>12 行 printf，含 4 个条件块</span></div>
+            <div class="afx">→</div>
+            <div class="af hot"><b>预处理器</b><span>按宏求值 <code>#if</code>，<br>不成立的分支<b>整段删除</b></span></div>
+            <div class="afx">→</div>
+            <div class="af cool"><b>纯 C 源码</b><span>只剩 3 个 printf</span></div>
+            <div class="afx">→</div>
+            <div class="af"><b>机器码</b><span>被裁掉的分支<br>Flash / RAM 占用为 0</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="call warn">
+        <b>#if 和 #ifdef 别混用</b>
+        <p><code>#if</code> 后面只能是<b>常量表达式</b>，不能引用变量（预处理时还没有变量这回事）；<code>#ifdef</code> 只问「定义过没有」，不看值。想「定义了且值等于 2」，写 <code>#if defined(X) &amp;&amp; (X == 2)</code>。</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 id="s4-1">4.1 头文件保护：一个能跑出报错的实验</h3>
+  <p>把同一个头文件在同一个编译单元里包含两次——有保护就没事，没保护就当场报错。这不是推演，是两份真实工程各编译一次的结果。</p>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">led.h（有保护） + main.c</span></div><pre><code class="c">/* led.h */
+#ifndef _LED_H
+#define _LED_H
+typedef struct { int on; } led_state_t;
+static led_state_t g_led = { 0 };
+void led_on(void);
+#endif
+
+/* main.c —— 故意包含两次 */
+#include "led.h"
+#include "led.h"
+void led_on(void){ g_led.on = 1; }
+int main(void){
+    led_on();
+    printf("g_led.on = %d\n", g_led.on);
+}</code></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>编译成功 · stdout</div><pre class="ok">g_led.on = 1</pre></div>
+    </div>
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">led.h（去掉 #ifndef）</span><span class="cmd">同一份 main.c</span></div><pre><code class="c">/* no guard at all */
+typedef struct { int on; } led_state_t;
+static led_state_t g_led = { 0 };
+void led_on(void);</code></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot err"></span>gcc stderr · exit 1</div><pre class="bad">In file included from main.c:2:
+led.h:2:28: error: conflicting types for 'led_state_t';
+             have 'struct &lt;anonymous&gt;'
+    2 | typedef struct { int on; } led_state_t;
+      |                            ^~~~~~~~~~~
+In file included from main.c:1:
+led.h:2:28: note: previous declaration of 'led_state_t'
+led.h:3:20: error: conflicting types for 'g_led'</pre></div>
+      <p style="font-size:13px;color:var(--muted);margin-top:8px">第二次进入时 <code>_LED_H</code> 已定义，整段被跳过——这就是保护的全部机制。<code>#pragma once</code> 现代编译器都支持，但 <code>#ifndef</code> 是标准写法，跨工具链最稳。</p>
+    </div>
+  </div>
+</section>
+
+<section id="s5">
+  <div class="sec-tag"><s></s>第五章</div>
+  <h2>五、extern：声明与定义分离</h2>
+  <p class="lead">工程由多个 <code>.c</code> 组成，<em>每个 .c 独立编译</em>，互相看不见对方的内容。跨文件共享靠的是：<code>.h</code> 里声明，<code>.c</code> 里定义。</p>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 5-1</span><h4>一个变量在三个文件里的旅程</h4></div>
+    <div class="fig-body">
+      <div class="arrowflow">
+        <div class="af"><b>usart.h</b><span><code>extern uint8_t g_usart_rx_sta;</code><br><em>承诺有这个东西</em><br>不分配内存</span></div>
+        <div class="afx">→</div>
+        <div class="af hot"><b>usart.c</b><span><code>uint8_t g_usart_rx_sta = 0;</code><br><em>真正分配 1 字节</em><br>全工程只能有一次</span></div>
+        <div class="afx">→</div>
+        <div class="af cool"><b>main.c</b><span><code>#include "usart.h"</code><br>拿到声明就能用<br>链接时指向同一块</span></div>
+      </div>
+      <div class="split c3" style="margin-top:16px">
+        <div class="pane"><h5>声明</h5><p style="font-size:13px;margin:0">告诉编译器「名字、类型存在」。<br>可以出现任意多次。</p></div>
+        <div class="pane"><h5>定义</h5><p style="font-size:13px;margin:0">分配内存 / 给出函数体。<br>全工程<b>有且仅有一次</b>。</p></div>
+        <div class="pane"><h5>函数为什么可以不写 extern</h5><p style="font-size:13px;margin:0">函数声明默认就是外部链接，写 extern 只是显式表达意图。</p></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">usart.h / usart.c / main.c</span><span class="cmd">gcc -std=c11 main.c usart.c</span></div><pre><code class="c">/* ---- usart.h ---- */
+#ifndef _USART_H
+#define _USART_H
+#include &lt;stdint.h&gt;
+extern uint8_t g_usart_rx_sta;      /* 声明，不分配内存 */
+void    usart_init(uint32_t baud);  /* 函数：extern 可省 */
+uint8_t usart_poll_byte(void);
+#endif
+
+/* ---- usart.c ---- */
+#include "usart.h"
+uint8_t g_usart_rx_sta = 0;         /* 定义，唯一一次 */
+
+/* ---- main.c ---- */
+#include &lt;stdio.h&gt;
+#include "usart.h"
+int main(void)
+{
+    usart_init(115200);
+    printf("g_usart_rx_sta = %u\n", g_usart_rx_sta);
+    for (int i = 0; i &lt; 3; i++) {
+        uint8_t byte = usart_poll_byte();
+        printf("received byte %u, sta = %u\n", byte,
+               g_usart_rx_sta);
+    }
+}</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>三个文件一起编译 · stdout</div><pre>g_usart_rx_sta = 0   (defined in usart.c,
+                      declared in usart.h)
+received byte 1, g_usart_rx_sta = 1
+received byte 2, g_usart_rx_sta = 1
+received byte 3, g_usart_rx_sta = 1</pre></div>
+      <h4 style="margin-top:22px">反面：图省事把定义写进头文件</h4>
+      <div class="code"><div class="code-bar"><span class="fn">usart.h</span><span class="cmd">被 a.c 和 b.c 各包含一次</span></div><pre><code class="c">#ifndef _USART_H
+#define _USART_H
+#include &lt;stdint.h&gt;
+uint8_t g_usart_rx_sta = 0;   /* 错：在 .h 里定义 */
+#endif</code></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot err"></span>链接阶段 stderr · exit 1</div><pre class="bad">ld.exe: cc5w2YPC.o:b.c:(.bss+0x0):
+  <b>multiple definition of `g_usart_rx_sta'</b>;
+ccIiZ0jH.o:a.c:(.bss+0x0): first defined here
+collect2.exe: error: ld returned 1 exit status</pre></div>
+      <p style="font-size:13px;color:var(--muted)">注意报错来自 <b>ld（链接器）</b>而不是编译器：每个 <code>.o</code> 单独编译都合法，合到一起才发现同一个符号被定义了两次。</p>
+    </div>
+  </div>
+</section>
+
+<section id="s6">
+  <div class="sec-tag"><s></s>第六章</div>
+  <h2>六、typedef：给类型起一个工程化的名字</h2>
+  <p class="lead"><code>typedef</code> 不创建新类型，只是给已有类型<em>再加一个名字</em>。它换来两样东西：写得短，和<b>换平台只改一行</b>。</p>
+
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">t06_typedef.c</span><span class="cmd">gcc -std=c11 -Wall t06_typedef.c</span></div><pre><code class="c">#include &lt;stdio.h&gt;
+#include &lt;stdint.h&gt;
+
+/* ---- 不用 typedef：每次都要带 struct ---- */
+struct gpio_def {
+    volatile uint32_t CRL, CRH, IDR, ODR;
+};
+
+/* ---- 用 typedef：名字本身就是类型 ---- */
+typedef struct {
+    volatile uint32_t CRL, CRH, IDR, ODR;
+} GPIO_TypeDef;
+
+/* typedef 也能给“指针类型”起名 —— 句柄写法的来源 */
+typedef volatile uint32_t *reg32_t;
+typedef uint8_t byte_t;
+
+int main(void)
+{
+    struct gpio_def legacy;      /* 必须写 struct */
+    GPIO_TypeDef    modern;      /* 不用写 */
+    legacy.ODR = 1; modern.ODR = 1;
+
+    printf("sizeof(legacy)=%zu sizeof(modern)=%zu\n",
+           sizeof legacy, sizeof modern);
+
+    uint32_t scratch = 0;
+    reg32_t  r = &amp;scratch;       /* r 已经是“指向 volatile
+                                    uint32_t 的指针”这个类型 */
+    *r = 0x20;
+    printf("*r via reg32_t = 0x%02lX\n",
+           (unsigned long)scratch);
+
+    byte_t b = 200;              /* 改名不改变宽度 */
+    printf("sizeof(byte_t)=%zu b=%u\n", sizeof(byte_t), b);
+}</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout</div><pre>sizeof(legacy)=16 sizeof(modern)=16
+*r via reg32_t = 0x20
+sizeof(byte_t)=1 b=200</pre></div>
+      <div class="call">
+        <b>两个细节</b>
+        <p>① 结构体本身是匿名的，靠 <code>typedef</code> 起名，这样定义变量不用再写 <code>struct</code>；<br>
+        ② <code>typedef volatile uint32_t *reg32_t;</code> 起的是<b>指针类型</b>的名字，用它声明的每个变量都是指针。而 <code>#define REG32 volatile uint32_t*</code> 做不到——<code>REG32 a, b;</code> 展开成 <code>volatile uint32_t* a, b;</code>，<code>b</code> 是个普通整数。这是宏与 typedef 最经典的一次分野。</p>
+      </div>
+      <div class="call gold">
+        <b>为什么名字要带 _t 后缀</b>
+        <p><code>_t</code> 是「type」的约定，让读代码的人一眼看出 <code>GPIO_TypeDef</code>、<code>size_t</code>、<code>uart_handle_t</code> 是类型而不是变量。POSIX 保留了所有以 <code>_t</code> 结尾的名字，自己写的工程里用它是惯例而非标准强制——但全行业都这么写。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 6-1</span><h4>typedef 在库里的三处用途，本文后面全靠它</h4></div>
+    <div class="fig-body">
+      <table class="tbl">
+        <thead><tr><th>写法</th><th>例子</th><th>解决了什么</th></tr></thead>
+        <tbody>
+          <tr><td>定长别名</td><td><code>typedef unsigned int uint32_t;</code></td><td>把「宽度」写进名字，换平台不改代码（第一章）</td></tr>
+          <tr><td>结构体类型名</td><td><code>... } GPIO_TypeDef;</code></td><td>省去 <code>struct</code>，让寄存器组成为一个可实例化的类型（第八章）</td></tr>
+          <tr><td>函数指针类型名</td><td><code>typedef void (*irq_handler_t)(void);</code></td><td>把最难读的声明藏起来，回调表一行看懂（第七章 7.7）</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="s7">
+  <div class="sec-tag"><s></s>第七章 · 重写</div>
+  <h2>七、指针：嵌入式 C 的灵魂</h2>
+  <p class="lead">这一章<em>不出现任何硬件地址</em>。指针是 C 的语法，先用能编译、能跑、能打印的普通变量把它讲清楚；到 7.10 为止攒下的四样东西——整数转指针、<code>volatile</code>、解引用、类型宽度——正好拼出 <code>*(volatile uint32_t *)0x40010800</code>，那时它已经不是新语法了。</p>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 7-0</span><h4>指针只有两件事，第三件事是它最容易搞混的</h4></div>
+    <div class="fig-body">
+      <div class="split c3">
+        <div class="pane good"><h5>① 指针里装的是地址</h5><p style="font-size:13.5px;margin:0">不是数据本身，是「数据在哪」。一个 4 字节（或 8 字节）的<b>门牌号</b>。</p></div>
+        <div class="pane good"><h5>② 类型决定两件事</h5><p style="font-size:13.5px;margin:0">解引用时<em>读多宽</em>，加法时<em>走多远</em>。仅此而已。</p></div>
+        <div class="pane"><h5>③ 类型不决定指针大小</h5><p style="font-size:13.5px;margin:0"><code>uint8_t*</code> 和 <code>double*</code> 和 <code>GPIO_TypeDef*</code> 一样大。<b>这是原文没讲清的一点</b>，7.2 实测。</p></div>
+      </div>
+    </div>
+  </div>
+
+  <h3 id="s7-1">7.1 一次往返：<code>&amp;</code> 取地址，<code>*</code> 去地址里取内容</h3>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">p01_basics.c</span><span class="cmd">gcc -std=c11 -Wall p01_basics.c</span></div><pre><code class="c">#include &lt;stdio.h&gt;
+#include &lt;stdint.h&gt;
+
+int main(void)
+{
+    uint32_t data = 0x12345678u;   /* 变量：住在某个地址上的 4 个字节 */
+    uint32_t *p   = &amp;data;         /* 指针：里面放的是那个地址 */
+
+    printf("data   value = 0x%08lX\n", (unsigned long)data);
+    printf("&amp;data  addr  = %p\n",   (void *)&amp;data);
+    printf("p      addr  = %p\n",   (void *)p);
+    printf("*p     value = 0x%08lX\n", (unsigned long)*p);
+
+    *p = 0xCAFEBABEu;              /* 通过指针写，写的就是 data 本体 */
+    printf("after *p = 0xCAFEBABE:\n");
+    printf("data   value = 0x%08lX\n", (unsigned long)data);
+
+    p = NULL;                      /* 不指向任何人，而不是指向 0 号格子 */
+    printf("p == NULL ? %s\n", p == NULL ? "yes" : "no");
+}</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>data   value = 0x12345678
+&amp;data  addr  = 000000da983ff7f4
+p      addr  = <span class="ok">000000da983ff7f4</span>   &lt;- p and &amp;data are the same number
+*p     value = 0x12345678   &lt;- follow p, read what lives there
+
+after *p = 0xCAFEBABE:
+data   value = <span class="em">0xCAFEBABE</span>   &lt;- changed without touching 'data' directly
+
+p = NULL, p == NULL ? yes</pre></div>
+      <div class="fig-note" style="margin:14px 0;border:1px dashed var(--line-2);border-radius:9px;background:#fafcfb">
+        <b>关于那一长串地址：</b>每次运行都不一样（操作系统的 ASLR），本文贴的是本机一次实测值。真正要读的是<b>两行地址完全相等</b>这件事——<code>p</code> 里装的就是 <code>&amp;data</code>。
+      </div>
+    </div>
+  </div>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 7-1</span><h4>&amp; 与 * 是一对互逆操作</h4></div>
+    <div class="fig-body">
+      <div class="split c2">
+        <div>
+          <div class="stack">
+            <div class="blk" style="min-width:150px">data<br><span style="font-size:10.5px">0x12345678</span><span class="off">0x…f7f4</span></div>
+            <div class="blk wide" style="border-color:var(--orange);background:var(--orange-soft);color:var(--orange-2)">p<br><span style="font-size:10.5px">0x…f7f4</span><span class="off">另一个格子</span></div>
+          </div>
+          <p style="font-size:13.5px;color:var(--muted);margin:8px 0 0"><code>&amp;data</code> 从左边读出<b>门牌号</b>，写进右边的 <code>p</code>。<br><code>*p</code> 拿门牌号回到左边，读出<b>内容</b>。</p>
+        </div>
+        <div>
+          <div style="font-family:var(--mono);font-size:13px;line-height:2.1;background:var(--navy);color:#cfe3e7;padding:14px 16px;border-radius:9px">
+            <div><span style="color:#ffb27a">uint32_t</span>  data = 0x12345678;</div>
+            <div><span style="color:#ffb27a">uint32_t</span> *p   = <span style="color:#7fe3d4">&amp;</span>data;  <span style="color:#5f7f8a">/* 变量 → 地址 */</span></div>
+            <div>uint32_t v = <span style="color:#ff9ec4">*</span>p;      <span style="color:#5f7f8a">/* 地址 → 内容 */</span></div>
+            <div style="margin-top:8px;border-top:1px solid #1d3844;padding-top:8px"><span style="color:#ffd166">*(&amp;data)</span> 恒等于 data</div>
+            <div><span style="color:#ffd166">&amp;(*p)</span>   恒等于 p<span style="color:#5f7f8a">（p 非空时）</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="fig-note"><b>原文一句需要修正的说法：</b>「指针本质上就是内存的地址」——严格说，<b>指针类型</b>描述的是地址，<b>指针变量</b>是存放地址的变量，两者不是一回事。写代码时你操作的永远是后者。</div>
+  </div>
+
+  <h3 id="s7-2">7.2 指针本身占多大？类型说了不算</h3>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">p02_sizeof.c</span><span class="cmd">注意 sizeof 的两个不同对象</span></div><pre><code class="c">#include &lt;stdio.h&gt;
+#include &lt;stdint.h&gt;
+
+typedef struct { uint32_t w[8]; } big_t;    /* 32 字节 */
+
+int main(void)
+{
+    uint8_t  *p8;
+    uint16_t *p16;
+    uint32_t *p32;
+    double   *pd;
+    big_t    *pb;
+
+    printf("sizeof(pointer)  -- 地址本身占几字节\n");
+    printf("  uint8_t  * : %zu\n", sizeof p8);
+    printf("  uint16_t * : %zu\n", sizeof p16);
+    printf("  uint32_t * : %zu\n", sizeof p32);
+    printf("  double   * : %zu\n", sizeof pd);
+    printf("  big_t    * : %zu\n", sizeof pb);
+
+    printf("sizeof(*pointer) -- 指向的东西占几字节\n");
+    printf("  uint8_t  * : %zu\n", sizeof *p8);
+    printf("  uint16_t * : %zu\n", sizeof *p16);
+    printf("  uint32_t * : %zu\n", sizeof *p32);
+    printf("  double   * : %zu\n", sizeof *pd);
+    printf("  big_t    * : %zu\n", sizeof *pb);
+}</code></pre></div>
+      <p style="font-size:13px;color:var(--muted)">这些指针都没有初始化，为什么能 <code>sizeof</code>？因为 <code>sizeof</code> 的运算数在「不求值上下文」里，<code>sizeof *p8</code> 只问类型不问地址，<b>不会真的去读内存</b>。</p>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout</div><pre>sizeof(pointer)  -- how much room the address itself needs
+  uint8_t  * : <span class="em">8</span>
+  uint16_t * : <span class="em">8</span>
+  uint32_t * : <span class="em">8</span>
+  double   * : <span class="em">8</span>
+  big_t    * : <span class="em">8</span>
+
+sizeof(*pointer) -- how much room the thing pointed at needs
+  uint8_t  * : <span class="ok">1</span>
+  uint16_t * : <span class="ok">2</span>
+  uint32_t * : <span class="ok">4</span>
+  double   * : <span class="ok">8</span>
+  big_t    * : <span class="ok">32</span></pre></div>
+      <div class="call">
+        <b>读出来的结论</b>
+        <p>上排<b>全一样</b>（本机 8，STM32F407 上全是 4）——指针大小只跟平台有关，它是「一个地址需要几位能装下」的答案，跟指向什么无关。<br>
+        下排<b>各不相同</b>——这才是类型的作用。</p>
+      </div>
+      <div class="call warn">
+        <b>为什么这件事值得单独一节</b>
+        <p>「<code>uint32_t*</code> 比 <code>uint8_t*</code> 大」是初学阶段最普遍的误解之一。它会导致一个具体的错误判断：以为换指针类型能改变「读几个字节」以外的事情。实际上换类型只改变<b>解引用宽度</b>和<b>步长</b>这两件事。</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 id="s7-3">7.3 步长：<code>p + 1</code> 到底加了几</h3>
+  <div class="fig reveal">
+    <div class="fig-head">
+      <span class="fig-no">图 7-2</span><h4>步长尺：同一个起点，两种类型走出两种距离</h4>
+      <div class="fig-ops"><button class="chipbtn" id="stride-prev" style="color:#9fd8cf;border-color:#36515d">◀</button><button class="chipbtn" id="stride-next" style="color:#9fd8cf;border-color:#36515d">▶</button></div>
+    </div>
+    <div class="fig-body">
+      <div class="ctl">
+        <label>指针类型</label>
+        <div class="seg" id="stride-type">
+          <button data-t="1" aria-pressed="false">uint8_t *</button>
+          <button data-t="2" aria-pressed="false">uint16_t *</button>
+          <button data-t="4" aria-pressed="true">uint32_t *</button>
+          <button data-t="8" aria-pressed="false">double *</button>
+        </div>
+        <label>n（前进几格）</label>
+        <input type="range" id="stride-n" min="0" max="3" value="1">
+        <b id="stride-nlab" style="font-family:var(--mono);color:var(--orange-2)">1</b>
+      </div>
+      <div class="ruler" id="stride-ruler"></div>
+      <div class="readout">
+        <div class="ro"><span>起点</span><b>buf</b></div>
+        <div class="ro"><span>p + n 的偏移</span><b id="stride-off" class="o">+4 字节</b></div>
+        <div class="ro"><span>sizeof(*p)</span><b id="stride-sz" class="acc">4</b></div>
+        <div class="ro"><span>跨过了几个元素</span><b id="stride-el">1</b></div>
+      </div>
+      <div class="code" style="margin-top:6px"><div class="code-bar"><span class="fn">同步生成的代码</span></div><pre><code class="c" id="stride-code">uint32_t buf[4] = { 0x11, 0x22, 0x33, 0x44 };
+uint32_t *p = buf;
+p + 1;          /* 地址 = buf + 1 * 4 字节 */</code></pre></div>
+    </div>
+    <div class="fig-note"><b>编译器做的事只有一句：</b><code>p + n</code> 被翻译成 <code>(char *)p + n * sizeof(*p)</code>，再转回原类型。所谓「步长」不是硬件特性，是这条公式。</div>
+  </div>
+
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">p03_stride.c</span></div><pre><code class="c">#include &lt;stdio.h&gt;
+#include &lt;stdint.h&gt;
+
+int main(void)
+{
+    uint32_t buf[4] = { 0x11u, 0x22u, 0x33u, 0x44u };
+    uint32_t *p32 = buf;
+    uint8_t  *p8  = (uint8_t *)buf;
+
+    printf("  p32      = %p\n", (void *)p32);
+    printf("  p32 + 1  = %p   (step = %ld bytes)\n",
+           (void *)(p32 + 1),
+           (long)((char *)(p32 + 1) - (char *)p32));
+    printf("  p8       = %p\n", (void *)p8);
+    printf("  p8 + 1   = %p   (step = %ld bytes)\n",
+           (void *)(p8 + 1),
+           (long)((char *)(p8 + 1) - (char *)p8));
+
+    printf("walking a uint32_t array with a uint8_t pointer:\n");
+    for (int i = 0; i &lt; 8; i++)
+        printf("  p8[%d] = 0x%02X%s\n", i, p8[i],
+               (i % 4 == 3) ? "   &lt;- end of word" : "");
+}</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout</div><pre>  p32      = 000000de7f1ff950
+  p32 + 1  = 000000de7f1ff9<span class="ok">54</span>   (step = <span class="em">4</span> bytes)
+  p8       = 000000de7f1ff950
+  p8 + 1  = 000000de7f1ff9<span class="ok">51</span>   (step = <span class="em">1</span> bytes)
+
+walking a uint32_t array with a uint8_t pointer:
+  p8[0] = 0x11
+  p8[1] = 0x00
+  p8[2] = 0x00
+  p8[3] = 0x00   <span class="dim">&lt;- end of word</span>
+  p8[4] = 0x22
+  p8[5] = 0x00
+  p8[6] = 0x00
+  p8[7] = 0x00   <span class="dim">&lt;- end of word</span></pre></div>
+      <div class="call">
+        <b>两个用法各对一半</b>
+        <p>用 <code>uint8_t*</code> 逐字节扫内存（比如算校验和、搜特征码）是对的；用它遍历 <code>uint32_t</code> 数组就得多跳 4 次，还得多想一层小端顺序——上面 <code>0x11</code> 出现在最低地址，就是小端。</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 id="s7-4">7.4 数组名不是「常量指针」，它连指针都不是</h3>
+  <p>原文说「数组名是常量指针，所以 <code>buf++</code> 非法」。结论对，机制错。真实情况是：<b>数组名在表达式里退化（decay）成首元素指针</b>，但它本身不是变量，<code>sizeof</code> 和 <code>&amp;</code> 这两个运算符还能看出它是数组。这个区别会带来一个可实测的怪现象。</p>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">p04_array.c</span></div><pre><code class="c">#include &lt;stdio.h&gt;
+#include &lt;stdint.h&gt;
+
+int main(void)
+{
+    uint8_t buf[8] = { 10,20,30,40,50,60,70,80 };
+    uint8_t *p = buf;
+
+    printf("  buf[3]      = %u\n", buf[3]);
+    printf("  *(buf + 3)  = %u\n", *(buf + 3));
+    printf("  p[3]        = %u\n", p[3]);
+    printf("  3[p]        = %u\n", 3[p]);   /* 真的能编译 */
+
+    printf("  sizeof buf  = %zu\n", sizeof buf);
+    printf("  sizeof p    = %zu\n", sizeof p);
+    printf("  sizeof *p   = %zu\n", sizeof *p);
+
+    printf("  buf + 1  = +%lu byte\n",
+      (unsigned long)((char*)(buf + 1) - (char*)buf));
+    printf("  &amp;buf + 1 = +%lu bytes\n",
+      (unsigned long)((char*)(&amp;buf + 1) - (char*)buf));
+
+    uint8_t *mid = &amp;buf[4];
+    printf("  mid[-1] = %u, mid[1] = %u\n", mid[-1], mid[1]);
+    printf("  mid - buf = %ld\n", (long)(mid - buf));
+}</code></pre></div>
+      <div class="code"><div class="code-bar"><span class="fn">p04_bad.c</span><span class="cmd">想 buf++ 的话</span></div><pre><code class="c">uint8_t buf[8] = { 0 };
+buf++;                     /* 数组名不是可修改的左值 */</code></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot err"></span>gcc stderr · exit 1</div><pre class="bad">p04_bad.c:6:8: error: lvalue required as increment operand
+    6 |     buf++;
+      |        ^~</pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout</div><pre>four spellings, one byte:
+  buf[3]      = 40
+  *(buf + 3)  = 40
+  p[3]        = 40
+  3[p]        = 40   <span class="dim">&lt;- a[i] is just *(a+i)</span>
+
+where they are NOT the same:
+  sizeof buf  = <span class="em">8</span>   (the whole array)
+  sizeof p    = <span class="em">8</span>   (one pointer; on STM32F407 this is 4)
+  sizeof *p   = <span class="ok">1</span>   (one element)
+
+the array name is not a pointer VARIABLE:
+  buf + 1  = +0x<span class="ok">01</span> byte   (buf decayed to uint8_t *)
+  &amp;buf + 1 = +0x<span class="bad">08</span> bytes  (&amp;buf has type uint8_t (*)[8])
+
+a pointer in the middle can look backwards:
+  mid = &amp;buf[4];  mid[-1] = 40, mid[0] = 50, mid[1] = 60
+  mid - buf = <span class="em">4</span>  (counted in ELEMENTS, not bytes)</pre></div>
+      <div class="call note">
+        <b>最值得记的三行</b>
+        <p>① <code>3[p]</code> 能编译，因为它只是 <code>*((p)+3)</code> 的语法糖，加法可交换。<br>
+        ② <code>&amp;buf + 1</code> 跳过<b>整个数组</b>（8 字节），因为 <code>&amp;buf</code> 的类型是 <code>uint8_t (*)[8]</code>——数组没有退化。这是「数组名 ≠ 指针」最硬的证据。<br>
+        ③ <code>mid - buf = 4</code>：指针相减得到的是<b>元素个数</b>，不是字节差。</p>
+      </div>
+      <div class="call danger">
+        <b>退化带来的真实代价</b>
+        <p>数组一旦作为参数传进函数，就<b>永远</b>退化成了指针，<code>sizeof</code> 在函数里量到的是指针大小而不是数组大小。所以 <code>void f(int a[100])</code> 里 <code>sizeof a == 8</code>（本机）或 <code>== 4</code>（STM32）。这就是所有正经 API 都要<b>额外传一个长度</b>的原因，也是 7.8 越界问题的根源。</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 id="s7-5">7.5 const 与指针：从名字出发，往右读</h3>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">p05_const.c</span></div><pre><code class="c">int a = 1, b = 2;
+
+const int *pc  = &amp;a;   /* 指向“常量 int”：可换指向，不可改内容 */
+int *const  cp = &amp;a;   /* 指针本身是常量：可改内容，不可换指向 */
+const int *const cc = &amp;b;  /* 两头都锁死 */
+
+*cp = 100;   printf("a = %d\n", a);      /* 合法 */
+pc  = &amp;b;    printf("*pc = %d\n", *pc);  /* 合法 */
+printf("*cc = %d\n", *cc);               /* 只读合法 */</code></pre></div>
+      <div class="code"><div class="code-bar"><span class="fn">p05_bad.c</span><span class="cmd">两句都错</span></div><pre><code class="c">const int *pc = &amp;a;  int *const cp = &amp;a;
+*pc = 5;              /* 想改内容 —— 不行 */
+cp  = &amp;b;             /* 想改指向 —— 不行 */</code></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot err"></span>gcc stderr · exit 1</div><pre class="bad">p05_bad.c:7:9: error: assignment of read-only location '*pc'
+    7 |     *pc = 5;
+      |         ^
+p05_bad.c:8:8: error: assignment of read-only variable 'cp'
+    8 |     cp = &amp;b;
+      |        ^</pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout</div><pre>*cp = 100      -&gt; a = <span class="ok">100</span>     (content writable)
+pc = &amp;b        -&gt; *pc = <span class="ok">2</span>      (target switchable)
+*cc = 2                    (readable only)</pre></div>
+      <div class="fig reveal">
+        <div class="fig-head"><span class="fig-no">图 7-3</span><h4>从右往左读，一眼分清两种 const</h4></div>
+        <div class="fig-body">
+          <div style="font-family:var(--mono);font-size:14px;line-height:2.3">
+            <div><span style="color:var(--muted)">const int</span> <b style="color:var(--red)">*</b><span style="color:var(--muted)"> </span><b style="color:var(--navy)">pc</b>
+              <span style="font-family:var(--sans);font-size:13px;color:var(--muted)">：pc 是指针 → 指向 <b style="color:var(--red)">const int</b> → <b>内容被保护</b>，指针可换</span></div>
+            <div><span style="color:var(--muted)">int</span> <b style="color:var(--navy)">*</b><b style="color:var(--orange-2)">const</b> <b style="color:var(--navy)">cp</b>
+              <span style="font-family:var(--sans);font-size:13px;color:var(--muted)">：cp 是 <b style="color:var(--orange-2)">const</b> 指针 → 指向 int → <b>地址被保护</b>，内容可改</span></div>
+          </div>
+          <p style="font-size:13.5px;color:var(--muted);margin-top:12px">口诀：<b>先找变量名，从它右边开始读，遇到 <code>*</code> 说「指针」，遇到 <code>const</code> 说「不可变」，读到左括号或分号就回头。</b></p>
+        </div>
+        <div class="fig-note"><b>嵌入式为什么在意这个：</b>外设基地址永远不该移动，所以理想写法是 <code>volatile uint32_t *const REG = ...;</code>——用 <code>const</code> 锁住地址，用 <code>volatile</code> 放开内容。库里的 <code>GPIOA</code> 宏每次展开都重新算地址，效果等价。</div>
+      </div>
+    </div>
+  </div>
+  <h3 id="s7-6">7.6 想改调用者的变量，就得传它的地址；想改调用者的<em>指针</em>，得传二级</h3>
+  <p>C 的函数参数<b>永远是值传递</b>——这句话没有例外，包括指针本身。所以「改不动」这件事会发生在两个层级上：改不动普通变量，要传 <code>&amp;变量</code>；改不动<em>指针变量</em>，要传 <code>&amp;指针</code>，也就是二级指针。下面这一段是本章最容易看懂、也最容易写错的一处。</p>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">p06_multilevel.c</span><span class="cmd">gcc -std=c11 -Wall p06_multilevel.c</span></div><pre><code class="c">static uint8_t pool[4] = { 0xAA, 0xBB, 0xCC, 0xDD };
+
+/* 想改"调用者手里那个指针"，参数就必须是二级指针 */
+static void attach(uint8_t **pp)
+{
+    printf("    inside attach: *pp was %p\n", (void *)*pp);
+    *pp = pool;                        /* 这一步真正改的是调用者的 p */
+}
+
+/* 如果只传一级，函数里改的只是副本 */
+static void attach_wrong(uint8_t *p)
+{
+    p = pool;                          /* 只改了形参副本 */
+}
+
+int main(void)
+{
+    uint8_t *p = NULL;
+    printf("caller before         : p = %p\n", (void *)p);
+    attach_wrong(p);
+    printf("after attach_wrong(p) : p = %p   &lt;- unchanged\n", (void *)p);
+    attach(&amp;p);
+    printf("after attach(&amp;p)      : p = %p   &lt;- now it points at pool\n", (void *)p);
+    printf("p[2] = 0x%02X\n", p[2]);
+
+    printf("\nthree levels of the same idea:\n");
+    int     v  = 7;
+    int    *p1 = &amp;v;
+    int   **p2 = &amp;p1;
+    printf("  v = %d, *p1 = %d, **p2 = %d\n", v, *p1, **p2);
+    **p2 = 99;
+    printf("  after **p2 = 99 -&gt; v = %d\n", v);
+}</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot warn"></span>gcc stderr</div><pre class="warn">p06_multilevel.c: In function 'attach_wrong':
+p06_multilevel.c:14:35: <span class="em">warning: parameter 'p' set but not used</span> [-Wunused-but-set-parameter]
+   14 | static void attach_wrong(uint8_t *p)
+      |                          ~~~~~~~~~^</pre></div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>caller before            : p = <span class="bad">0000000000000000</span>
+after attach_wrong(p)    : p = <span class="bad">0000000000000000</span>   &lt;- unchanged
+    inside attach: *pp was 0000000000000000
+after attach(&amp;p)         : p = <span class="ok">00007ff629cf6000</span>   &lt;- now it points at pool
+p[2] = 0xCC
+
+three levels of the same idea:
+  v = 7, *p1 = 7, **p2 = 7
+  after **p2 = 99 -&gt; v = <span class="em">99</span></pre></div>
+      <div class="fig-note" style="margin:14px 0 0;border:1px dashed var(--line-2);border-radius:9px;background:#fafcfb">
+        <b>这条 warning 是免费的好消息。</b><code>set but not used</code> 直译就是「赋值了，但没人读」——编译器已经把「你在改一个副本」这件事告诉了你。真正难查的是那些<b>形参确实被读了</b>的写法：副本被改，调用者没被改，程序继续往下跑，几十行以后才炸。
+      </div>
+    </div>
+  </div>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 7-4</span><h4>星号数的是「还要再跳几次」，不是「有几层权限」</h4></div>
+    <div class="fig-body">
+      <div class="arrowflow">
+        <div class="af cool"><b>v</b><span>int，住在某个地址</span></div>
+        <div class="afx">←</div>
+        <div class="af"><b>*p1 → v</b><span>p1 里放 &amp;v。跳 1 次拿到 v</span></div>
+        <div class="afx">←</div>
+        <div class="af hot"><b>**p2 → p1 → v</b><span>p2 里放 &amp;p1。跳 2 次才碰到数据</span></div>
+      </div>
+      <div class="split c3" style="margin-top:14px">
+        <div class="pane"><h5>要改的</h5><p style="font-size:13.5px;margin:0">目标变量的<b>地址</b>是几层？</p></div>
+        <div class="pane good"><h5>就传</h5><p style="font-size:13.5px;margin:0">它的 <code>&amp;</code>，类型<b>加一个 <code>*</code></b>。</p></div>
+        <div class="pane badp"><h5>常见误配</h5><p style="font-size:13.5px;margin:0">改 <code>char *p</code> 却收 <code>char *q</code>；改 <code>char **pp</code> 却收 <code>char *p</code>。</p></div>
+      </div>
+    </div>
+    <div class="fig-note"><b>数星号的土办法：</b>把参数的类型和被调对象的类型并排写出来，从右往左一层层剥。<code>p2</code> 是 <code>int **</code>，<code>*p2</code> 是 <code>int *</code>，<code>**p2</code> 是 <code>int</code>——几颗星就是几次跳转，最后一次落地时必须是你要动的那个东西本身。</div>
+  </div>
+
+  <div class="code"><div class="code-bar"><span class="fn">p07_outparam.c</span><span class="cmd">嵌入式最常用的「双通道返回」：返回值报状态，指针带结果</span></div><pre><code class="c">typedef enum { OK = 0, ERR_PARAM = 1 } status_t;
+
+static status_t adc_read(uint8_t ch, uint16_t *out)
+{
+    if (out == NULL) return ERR_PARAM;      /* 先把空指针挡在解引用之前 */
+    if (ch &gt; 5)      return ERR_PARAM;
+    *out = (uint16_t)(ch * 512u + 33u);     /* 结果从参数带出去 */
+    return OK;                              /* 状态从返回值带出去 */
+}
+
+int main(void)
+{
+    uint16_t value = 0;
+    for (uint8_t ch = 0; ch &lt; 6; ch++) {
+        status_t st = adc_read(ch, &amp;value);
+        if (st == OK) printf("ch%u -&gt; %4u\n", ch, value);
+        else          printf("ch%u -&gt; ERROR %d\n", ch, st);
+    }
+    printf("  adc_read(0, NULL) = %d (ERR_PARAM)\n", adc_read(0, NULL));
+}</code></pre></div>
+  <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>ch0 -&gt;   33
+ch1 -&gt;  545
+ch2 -&gt; 1057
+ch3 -&gt; 1569
+ch4 -&gt; 2081
+ch5 -&gt; 2593
+
+passing NULL is refused, not crashed:
+  adc_read(0, NULL) = <span class="ok">1</span> (ERR_PARAM)
+
+if you pass the VALUE instead of the address, nothing comes back:
+  with &amp;copy : copy = <span class="em">545</span></pre></div>
+  <p style="font-size:14.5px;color:var(--muted)">这个签名 <code>adc_read(ch, &amp;value)</code> 就是 HAL 库风格的缩影：<code>HAL_ADC_Start(hadc)</code> 收的是句柄指针，<code>HAL_SPI_TransmitReceive()</code> 同时收发送缓冲、接收缓冲和长度——三个指针，一个返回状态。<b>看到 <code>*</code> 参数就默认它可能被写，调用前保证它非空、容量够。</b></p>
+
+  <h3 id="s7-7">7.7 函数指针：把「做什么」当成数据存起来</h3>
+  <p>函数也有地址，而且<b>函数名在表达式里就退化成一个函数指针</b>，跟数组名退化如出一辙。类型写法是 <code>返回类型 (*名字)(参数)</code>——括号不能省：<code>void *f(void)</code> 是「返回 <code>void*</code> 的函数」，<code>void (*f)(void)</code> 才是「指向函数的指针」。</p>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">p08_funcptr.c</span></div><pre><code class="c">typedef void (*irq_handler_t)(void);
+
+static void irq_tick(void) { printf("    [TIM2 ] tick, toggle LED\n"); }
+static void irq_rx(void)   { printf("    [USART] one byte arrived\n"); }
+static void irq_key(void)  { printf("    [EXTI ] key pressed\n"); }
+
+/* 中断向量表：下标 = 中断号，内容 = 处理函数的地址。NULL = 没注册 */
+static irq_handler_t vector_table[4] = { irq_tick, irq_rx, irq_key, NULL };
+
+static void attach(uint8_t irq, irq_handler_t fn)
+{
+    if (irq &lt; 4) vector_table[irq] = fn;
+}
+
+int main(void)
+{
+    for (int i = 0; i &lt; 4; i++) {
+        printf("IRQ%d handler = %p : ", i, (void *)vector_table[i]);
+        if (vector_table[i] != NULL) vector_table[i]();   /* 通过指针调用 */
+        else                          printf("   (not installed, skipped)\n");
+    }
+
+    printf("\nre-install IRQ3 at run time:\n");
+    attach(3, irq_tick);
+    printf("IRQ3 handler = %p : ", (void *)vector_table[3]);
+    vector_table[3]();
+
+    printf("\nthe name of a function IS its address:\n");
+    printf("  irq_tick   = %p\n", (void *)irq_tick);
+    printf("  &amp;irq_tick  = %p   (same)\n", (void *)&amp;irq_tick);
+}</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>IRQ0 handler = <span class="ok">00007ff612ff13ab</span> :     [TIM2 ] tick, toggle LED
+IRQ1 handler = <span class="ok">00007ff612ff13c9</span> :     [USART] one byte arrived
+IRQ2 handler = <span class="ok">00007ff612ff13e7</span> :     [EXTI ] key pressed
+IRQ3 handler = <span class="bad">0000000000000000</span> :    (not installed, skipped)
+
+re-install IRQ3 at run time:
+IRQ3 handler = <span class="em">00007ff612ff13ab</span> :     [TIM2 ] tick, toggle LED
+
+the name of a function IS its address:
+  irq_tick   = 00007ff612ff13ab
+  &amp;irq_tick  = 00007ff612ff13ab   (same)</pre></div>
+      <div class="fig-note" style="margin:14px 0 0;border:1px dashed var(--line-2);border-radius:9px;background:#fafcfb">
+        <b>注意最后两行：</b><code>irq_tick</code> 和 <code>&amp;irq_tick</code> 打印出<b>同一个数字</b>。所以 HAL 里 <code>HAL_GPIO_EXTI_Callback()</code> 这种「弱函数」被覆盖时，你不需要写 <code>&amp;</code>；而 <code>typedef void (*fn)(void)</code> 定义的 <code>fn</code> 已经是指针类型，再写 <code>fn *g</code> 就变成二级了——这是 <code>typedef</code> 与 <code>#define</code> 在指针上唯一的实质差别（第六章遗留的那句话，在这里兑现）。
+      </div>
+    </div>
+  </div>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 7-5</span><h4>这张表在 PC 上是练习，在 STM32 上就是硬件本身</h4></div>
+    <div class="fig-body">
+      <div class="split c2">
+        <div>
+          <div class="mini" style="margin-bottom:8px">上面代码里的表（自己画的）</div>
+          <table class="tbl">
+            <tr><th>下标</th><th>存的值</th><th>动作</th></tr>
+            <tr><td class="num">0</td><td><code>0x…13ab</code></td><td>TIM2 中断：tick、翻 LED</td></tr>
+            <tr><td class="num">1</td><td><code>0x…13c9</code></td><td>USART：收到一个字节</td></tr>
+            <tr><td class="num">2</td><td><code>0x…13e7</code></td><td>EXTI：按键按下</td></tr>
+            <tr><td class="num">3</td><td class="no">NULL</td><td>没注册 → 跳过</td></tr>
+          </table>
+        </div>
+        <div>
+          <div class="mini" style="margin-bottom:8px">Cortex-M 真正的向量表（硬件规定的）</div>
+          <table class="tbl">
+            <tr><th>地址</th><th>内容</th><th>谁定的</th></tr>
+            <tr><td><code>0x00000000</code></td><td>初始主栈指针 MSP</td><td>不是函数，是一个数值</td></tr>
+            <tr><td><code>0x00000004</code></td><td>Reset_Handler</td><td>启动入口</td></tr>
+            <tr><td><code>0x00000008</code></td><td>NMI_Handler</td><td rowspan="1">非屏蔽</td></tr>
+            <tr><td><code>0x00000010</code></td><td>HardFault_Handler</td><td>所有"翻车"的最终归宿</td></tr>
+            <tr><td>……</td><td>按 IRQ 号 × 4 排下去</td><td><code>.s</code> 启动文件里的表</td></tr>
+          </table>
+        </div>
+      </div>
+      <div style="font-family:var(--mono);font-size:13px;background:var(--navy);color:#cfe3e7;padding:14px 16px;border-radius:9px;margin-top:12px">
+        <span style="color:#5f7f8a">/* CubeMX 生成的 stm32f4xx_it.c 里，这张表是这么用的： */</span><br>
+        <span style="color:#7fe3d4">void</span> <span style="color:#ffd166">TIM2_IRQHandler</span>(<span style="color:#7fe3d4">void</span>) { HAL_TIM_IRQHandler(&amp;htim2); }<br>
+        <span style="color:#5f7f8a">/* HAL_TIM_IRQHandler 再按 SR 寄存器里哪一位被置起来，</span><br>
+        <span style="color:#5f7f8a">&nbsp;&nbsp;* 调对应的回调 —— 也就是本节的 vector_table[i]() 那一句 */</span>
+      </div>
+    </div>
+    <div class="fig-note"><b>为什么第一个表项不是函数：</b>向量表第 0 项放的是栈顶初值，硬件取出它直接给 <code>MSP</code>，不当成地址跳。这一条常被记成「第 0 项是复位向量」，其实复位向量在第 1 项（偏移 <code>0x04</code>）。搞错这两个位置，程序连 <code>main</code> 都进不去。</div>
+  </div>
+
+  <h3 id="s7-8">7.8 四种翻车现场：野指针、悬空、空指针、越界</h3>
+  <p>原文列了三类，这一节补齐到四类，并把每一种都<b>真的跑一遍</b>。在 PC 上它们的结局是「段错误、当场退出」，在 STM32 上多半是「进 HardFault 或悄悄改坏数据继续跑」——后者难查十倍。</p>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 7-6</span><h4>越界最阴的地方：编译器只在下标是「常量 + 数组名」时才看得见</h4></div>
+    <div class="fig-body">
+      <div class="split c2">
+        <div class="pane good">
+          <span class="tagline">写法 A</span>
+          <div style="font-family:var(--mono);font-size:13px;line-height:1.9">
+            <div>uint8_t pool[4];</div>
+            <div><span style="color:#7fe3d4">return</span> pool[7];&nbsp;&nbsp;<span style="color:#c24d42">/* 下标是常量 7 */</span></div>
+          </div>
+          <div class="term" style="margin:10px 0 0"><div class="term-bar"><span class="dot warn"></span>gcc -O2</div><pre class="warn">warning: array subscript 7 is <span class="em">above array bounds</span> of 'uint8_t[4]' [-Warray-bounds=]
+    6 | int read_direct(void)  { return pool[7]; }
+      |                                 ~~~~^~~</pre></div>
+        </div>
+        <div class="pane badp">
+          <span class="tagline">写法 B</span>
+          <div style="font-family:var(--mono);font-size:13px;line-height:1.9">
+            <div>uint8_t *q = pool;</div>
+            <div><span style="color:#7fe3d4">return</span> q[7];&nbsp;&nbsp;<span style="color:#c24d42">/* 同一块内存，同一个越界 */</span></div>
+          </div>
+          <div class="term" style="margin:10px 0 0"><div class="term-bar"><span class="dot"></span>gcc -O2 · <b>零 warning</b></div><pre class="dim">（这个形状一旦进了函数参数，边界信息就永久消失了）</pre></div>
+        </div>
+      </div>
+      <div class="code" style="margin-top:6px"><div class="code-bar"><span class="fn">p09_api.c</span><span class="cmd">gcc -std=c11 -Wall -Wextra -O2 —— 编译干净，运行才出事</span></div><pre><code class="c">/* 签名里只写了"指针"，没写"多大"—— 容量信息在这里丢失 */
+void fill(uint8_t *dst, uint8_t n) { memset(dst, 0x5A, n); }
+
+int main(void)
+{
+    uint8_t buf[4];        /* 只有 4 字节 */
+    uint8_t mode = 0xEE;   /* 紧挨着的邻居 */
+    fill(buf, 9);          /* 调用点写着 9：越界 5 字节 */
+    return mode;           /* 把邻居当返回值带出来，好让它可见 */
+}</code></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>退出码就是被踩烂的那个变量</div><pre>exit code = <span class="hl">90</span>   (0x5A)&nbsp;&nbsp;<span class="dim">原本应该是 0xEE（238）</span></pre></div>
+    </div>
+    <div class="fig-note"><b>规矩只有一条：</b>指针和长度<b>形影不离</b>。凡是收 <code>uint8_t *buf</code> 的函数，就必须同时收 <code>size_t len</code>；凡是 <code>memcpy/memset</code>，第三个参数要么来自 <code>sizeof</code>，要么来自调用方明确保证的容量。<code>HAL_UART_Transmit(&amp;huart1, buf, len, timeout)</code> 的签名正是这个规矩——它收长度，因为光看指针看不出长度。</div>
+  </div>
+
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">p09_oob.c</span><span class="cmd">把「邻居」写进结构体，保证它真的紧挨着</span></div><pre><code class="c">typedef struct {
+    uint8_t buf[4];          /* 偏移 0..3 */
+    uint8_t mode;            /* 偏移 4 —— 它唯一的邻居 */
+} pkt_t;
+
+pkt_t p = { { 0x11, 0x22, 0x33, 0x44 }, 0xEE };
+
+p.buf[4] = 0x00;                     /* 写法 A */
+uint8_t *q = p.buf;
+q[4] = 0x77;                         /* 写法 B */</code></pre></div>
+      <div class="code"><div class="code-bar"><span class="fn">p09_dangling.c / p09_null.c</span><span class="cmd">两种当场崩溃</span></div><pre><code class="c">static uint8_t *make_bad(void)
+{
+    uint8_t local = 0x42;             /* 函数一返回，这块栈就作废 */
+    return &amp;local;                    /* -Wall 直接报警 */
+}
+uint8_t *p = make_bad();
+printf("p = %p\n", (void *)p);        /* 打得出这一行 */
+printf("*p = 0x%02X\n", *p);          /* 打不出 —— 已经死了 */
+
+uint8_t *z = NULL;
+*z = 0x55;                            /* PC: 访问违例；F407: 写向量表 -&gt; HardFault */</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>p09_oob · stdout</div><pre>layout: offsetof(buf)=<span class="em">0</span>  offsetof(mode)=<span class="em">4</span>  sizeof(pkt_t)=<span class="em">5</span>
+before: p.mode = 0xEE
+after A (p.buf[4]): p.mode = <span class="bad">0x00</span>   &lt;- 邻居被抹成 0
+after B (q[4]     ): p.mode = <span class="bad">0x77</span>   &lt;- 邻居被抹成 0x77
+
+the disciplined version: carry the length with the pointer
+  i=4 REFUSED (cap=4)
+  i=5 REFUSED (cap=4)
+  buf = A0 A1 A2 A3, mode survived = <span class="ok">0xEE</span></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot err"></span>p09_dangling · exit 3221225477</div><pre class="bad">p09_dangling.c:7:12: warning: function returns address of local variable [-Wreturn-local-addr]
+    7 |     return &amp;local;
+      |            ^~~~~~
+p = 0000000000000000   (the frame it points into is already dead)</pre></div>
+      <div class="term"><div class="term-bar"><span class="dot err"></span>p09_null · exit 3221225477</div><pre>p = 0000000000000000, about to dereference...
+<span class="dim">（下一行 "you will never see this" 永远不打印）</span></pre></div>
+      <div class="fig-note" style="margin-top:12px">
+        <b>关于 <code>0xC0000005</code>：</b>十进制 <code>3221225477</code> = 十六进制 <code>0xC0000005</code> = Windows 的「访问违例」。看到 <code>exit 3221225477</code> 不用慌，它就是段错误的 Windows 名字。<br>
+        <b>gcc 在这里帮了你：</b><code>p09_dangling</code> 里那个指针 gcc 直接返回 <code>NULL</code>（这是 gcc 刻意把悬垂指针置零，属于诊断性处置），所以崩溃点比真实悬垂更早、更显眼——<b>但换个编译器就不会这么客气</b>。
+      </div>
+    </div>
+  </div>
+
+  <div class="call note">
+    <b>四种翻车的对症药</b>
+    <table class="tbl" style="margin:10px 0 0">
+      <tr><th>名字</th><th>典型写法</th><th>编译器能报吗</th><th>靠什么防</th></tr>
+      <tr><td>野指针</td><td><code>uint8_t *p; p[0]=1;</code>（从没初始化）</td><td class="mid">有时</td><td class="yes">声明即置空 <code>*p = NULL</code>；嵌入式慎用 malloc</td></tr>
+      <tr><td>悬空指针</td><td><code>return &amp;local;</code></td><td class="yes">能（<code>-Wreturn-local-addr</code>）</td><td class="yes">改生命周期：<code>static</code>、全局池，或「调用者给缓冲，被调方只填」</td></tr>
+      <tr><td>空指针解引用</td><td><code>*p</code> 而 <code>p == NULL</code></td><td class="no">不能</td><td class="yes">入口先判空并返回错误码，见 <code>adc_read(0,NULL)</code></td></tr>
+      <tr><td>越界</td><td><code>buf[4]</code> / <code>memset(d,0,9)</code></td><td class="mid">只有常量下标能报</td><td class="yes">指针 + 长度成对传；容量一律来自 <code>sizeof</code></td></tr>
+    </table>
+    <p style="margin-top:10px">还有一个半类：<b>字符串字面量写坏了</b>。<code>char *s = "STM32";</code> 让 <code>s</code> 指向只读文字池，<code>s[0]='X'</code> 在 PC 上段错误、在 F407 上写 Flash 触发总线 Fault；<code>char s[] = "STM32";</code> 才是在栈上真实复制一份可写的 6 字节。<code>p11_string.c</code> 实测：两个字面量数组的地址差了一个数量级（<code>00007ff791477000</code> 对比 <code>0000005a157ffbca</code>），正好对应「常量区」和「栈区」。规范写法是 <code>const char *s = "STM32";</code>——写错时让编译器拦你，而不是让硬件拦你。</p>
+  </div>
+
+  <h3 id="s7-9">7.9 volatile：把「这次读要真的发生」告诉编译器</h3>
+  <p>前面所有优化都有一个共同前提——<b>这块内存只有你的代码在改</b>。<code>volatile</code> 就是取消这个前提：内容可能被别的核、中断、DMA 或<b>硬件本身</b>改动，所以每次用到都必须真的去读、真的去写，不许缓存、不许合并、不许挪出循环。</p>
+  <p>这件事不用讲信仰，直接看编译结果。下面两份代码语义完全一样，差别只在 <code>volatile</code>：</p>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">_vol.c · 没有 volatile</span><span class="cmd">gcc -std=c11 -O2 -S _vol.c</span></div><pre><code class="c">int wait_a(volatile uint32_t *ignored, const uint32_t *flag)
+{
+    (void)ignored;                 /* 只是占位，让两个版本的参数顺序一致 */
+    while (*flag == 0u) { }        /* flag 指向的是一等普通内存 */
+    return 1;
+}</code></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot err"></span>生成的汇编</div><pre class="bad">wait_a:
+    movl   (%rdx), %eax      <span class="dim"># 读一次内存</span>
+    testl  %eax, %eax
+    je     .L5
+    movl   $1, %eax
+    ret
+.L5:
+    <span class="em">jmp   .L5</span>              <span class="dim"># 循环里再也没有 movl —— 死循环</span></pre></div>
+    </div>
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">_vol.c · 加了 volatile</span><span class="cmd">同一次编译的第二段</span></div><pre><code class="c">int wait_b(const volatile uint32_t *flag)
+{
+    while (*flag == 0u) { }        /* 只加了 volatile，其余一字未改 */
+    return 1;
+}</code></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>生成的汇编</div><pre>wait_b:
+.L7:
+    <span class="ok">movl   (%rcx), %eax</span>      <span class="dim"># 循环体里第一条就是 load —— 每转一圈都真的读</span>
+    testl  %eax, %eax
+    je     .L7
+    movl   $1, %eax
+    ret</pre></div>
+    </div>
+  </div>
+  <div class="call gold">
+    <b>这一屏就是 volatile 的全部含义。</b>左边那份不是「运行慢一点」，是<b>永远不会退出循环</b>——编译器认定「没人改这块内存，何必再读」，于是把读操作提到循环外（术语叫 load hoisting）。等标志位、等 DMA 完成、等中断置位，写的都是这个循环。<b>不加 <code>volatile</code>，<code>-O2</code> 就把它编译成一个死循环。</b>
+    <p style="margin-top:8px">顺带解释两个常见误解：① <code>volatile</code> <b>不</b>提供原子性，也<b>不</b>是内存屏障；两个核之间同步要用 <code>LDREX/STREX</code> 或 DMA-safe 的单向写；② <code>volatile</code> 只保证「这次访问发生」，不禁止 <code>volatile</code> 变量与普通变量之间的重排顺序，所以它挡不住所有并发问题。</p>
+  </div>
+
+  <h3 id="s7-10">7.10 收尾：把这四样语法拼成 <code>*(volatile uint32_t *)0x40010800 = 0x20u;</code></h3>
+  <p>现在这句让初学者头皮发麻的代码，用的全是前九节讲过的语法，没有任何新东西。它的<b>唯一新知识点是「地址来自手册，而不是 <code>&amp;</code>」</b>：外设不住在某个变量里，它住在一个出厂就定好的物理地址上，所以只能用「把一个整数当成指针」这个合法但危险的写法（C 明确允许整数与指针互转，但转换后的地址是否有效，编译器不知道——所以必须来自手册，不能凭记忆）。</p>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">p10_cast_to_address.c</span><span class="cmd">用普通变量借一块内存，把四步拆开</span></div><pre><code class="c">uint32_t scratch = 0;                       /* 借用它的地址当"外设" */
+
+printf("step 0  the number itself : 0x%08lX\n", 0x40010800UL);
+printf("step 1  (uint32_t *) says: treat it as an address\n");
+
+uint32_t *p = &amp;scratch;                     /* 换成真芯片就是 (uint32_t *)0x40010800 */
+printf("step 2  pointer value   : %p\n", (void *)p);
+
+*p = 0xCAFEu;                               /* step 3: 解引用 = 读写那 4 个字节 */
+printf("        scratch         = 0x%08lX\n", (unsigned long)scratch);
+
+volatile uint32_t *vp = (volatile uint32_t *)&amp;scratch;
+*vp = 0x20u;                                /* step 4: volatile = 这次写不许省 */
+printf("        scratch         = 0x%08lX\n", (unsigned long)*vp);</code></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>step 0  the number itself          : <span class="em">0x40010800</span>
+step 1  (uint32_t *)  says: treat it as an address of a uint32_t
+        on a real chip this is GPIOA base; here we borrow a variable
+step 2  pointer value              : 000000cb8bbffcfc
+step 3  *  dereferences: read/write the 4 bytes there
+        scratch          = <span class="ok">0x0000CAFE</span>
+step 4  volatile qualified pointer : 000000cb8bbffcfc
+        scratch          = <span class="ok">0x00000020</span>
+
+so  *(volatile uint32_t *)0x40010800 = 0x20u;  means exactly:
+  take the number, call it a uint32_t address, don't cache it, write there.</pre></div>
+    </div>
+    <div>
+      <div class="fig">
+        <div class="fig-head"><span class="fig-no">图 7-7</span><h4>逐层剥开：这一句里只有四个语法动作</h4>
+          <div class="fig-ops"><button class="chipbtn" id="peel-next">剥一层 ▶</button></div>
+        </div>
+        <div class="fig-body">
+          <div style="font-family:var(--mono);font-size:19px;letter-spacing:.02em;background:var(--navy);color:#8fb0ba;padding:16px 18px;border-radius:10px;text-align:center" id="peel-expr">*(volatile uint32_t *)0x40010800 = 0x20u;</div>
+          <div id="peel-layers">
+            <div class="arrowflow" data-l="1">
+              <div class="af cool"><b>0x40010800</b><span>第一层：一个 <b>unsigned long 整数</b>。此时它什么都不是，只是 GPIOA 在手册上的门牌号（第一章讲的定宽常量要写 <code>U</code> 后缀）。</span></div>
+            </div>
+            <div class="arrowflow" data-l="2">
+              <div class="af"><b>(uint32_t *)</b><span>第二层：强制转换 = 对编译器<b>宣告类型</b>。「把这个整数当成一个 uint32_t 的地址」。它决定解引用时读多宽、加法时走多远。</span></div>
+              <div class="afx">←</div>
+              <div class="af cool"><b>volatile</b><span>第三层：限定符。<b>每次访问都真的发生</b>，不许缓存进寄存器（7.9 那两段汇编就是它的证据）。放前面放后面都合法，习惯贴在类型前。</span></div>
+            </div>
+            <div class="arrowflow" data-l="3">
+              <div class="af hot"><b>*( … ) = 0x20u</b><span>第四层：解引用并赋值 = <b>一条 store 指令</b>，把 0x20 写进那个地址。到这里，整句话只有「一个数、一次类型宣告、一次读写」。</span></div>
+            </div>
+            <div class="arrowflow" data-l="4">
+              <div class="af cool"><b>库把它包成宏</b><span><code>#define GPIOA_BASE 0x40010800UL</code><br><code>#define GPIOA ((GPIO_TypeDef *)GPIOA_BASE)</code><br><code>GPIOA-&gt;ODR |= (1u &lt;&lt; 5);</code></span></div>
+              <div class="afx">→</div>
+              <div class="af"><b>展开后就是同一句</b><span>基地址 → 转成 <code>GPIO_TypeDef *</code> → 按 <code>ODR</code> 的偏移 <code>+0x0C</code> → <code>volatile uint32_t</code> 读改写。<b>第八章专门讲这一步。</b></span></div>
+            </div>
+          </div>
+          <div class="readout"><div class="ro"><span>当前剥到</span><b id="peel-state" class="acc">第 1 层 · 整数</b></div><div class="ro"><span>新出现的语法</span><b id="peel-new" style="font-size:13px">只有 1 个</b></div></div>
+          <div class="code" style="margin-top:6px"><div class="code-bar"><span class="fn">同步展开</span></div><pre><code class="c" id="peel-code">/* 第 1 层 */
+0x40010800            /* 类型 unsigned long，值 1073809408 —— 还没被当成地址 */</code></pre></div>
+        </div>
+        <div class="fig-note"><b>原文一句需要修正的说法：</b>原文写「<code>*(volatile uint32_t *)0x40010800</code> 就是直接读写地址处的寄存器」，同时又在 7.1 用 <code>uint8_t *p8 = (uint8_t *)0x20000000; p8++;</code> 演示步长——后一句在 C 层是「整数转指针后解引用/自增」，在真实芯片上写 SRAM 地址没问题，但把它当普通练习代码在 PC 上跑就是<b>未定义行为</b>，会当场崩。本版把两件事分开了：<b>7.1–7.9 用真实变量讲语法，硬件地址只在 7.10 出现一次。</b></div>
+      </div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>本节四样语法 vs 这一句</div><pre>定宽类型  uint32_t        -&gt;  (uint32_t *)     读多宽
+整数转指针               -&gt;  0x40010800        地址从哪来
+volatile 限定符          -&gt;  volatile          要不要真读真写
+解引用  *                -&gt;  *p = 0x20u        一条 store
+
+<span class="dim">没有一样是这句之外的新语法。这就是"寄存器只作收尾"的意思。</span></pre></div>
+    </div>
+  </div>
+
+  <div class="call">
+    <b>本章三句话，比任何一条规则都常用：</b>
+    <p style="margin-top:8px">① <b>类型决定步长和读取宽度</b>，<code>p + n</code> 恒等于 <code>(char *)p + n * sizeof(*p)</code>；指针自身的大小跟类型无关。<br>
+    ② <b>地址决定位置</b>，可以来自 <code>&amp;</code>，也可以来自手册上的整数——后者要求你比编译器更谨慎。<br>
+    ③ <b><code>volatile</code> 决定读写方式</b>：只有硬件会改的内容需要它，它不是原子操作、也不是内存屏障。</p>
+  </div>
+</section>
+
+<section id="s8">
+  <div class="sec-tag"><s></s>第八章 · 重写</div>
+  <h2>八、结构体：把数据打包，顺便解释寄存器映射</h2>
+  <p class="lead">和第七章同样的顺序：<b>先把结构体本身的 C 规则讲清楚</b>——连续内存、对齐填充、<code>offsetof</code>、<code>-&gt;</code>、传值还是传指针、位域为什么靠不住；这些全是任何 C 项目都用得上的语法。到 8.7 再把它们合起来，你会发现寄存器映射不是新知识点，而是前面六条的<b>一次同时应用</b>。</p>
+
+  <h3 id="s8-1">8.1 结构体是一块连续内存，成员只是不同偏移上的「视图」</h3>
+  <p>C 只保证一件事：<b>成员按声明顺序排列，后一个的偏移不小于前一个的末尾</b>（注意不是「等于」——中间可能有填充，8.2 就讲这个）。除此之外结构体就是<b>一整块连续内存</b>，没有对象、没有虚表、没有任何隐藏字段。</p>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">s01_layout.c</span><span class="cmd">把结构体当字节数组打印出来</span></div><pre><code class="c">typedef struct { uint32_t a, b, c; } Demo_t;
+
+Demo_t d = { 0x11u, 0x22u, 0x33u };
+
+printf("sizeof(Demo_t) = %zu bytes\n", sizeof d);
+printf("%-6s %-8s %-12s %-10s %s\n", "member", "offset", "address", "value", "gap to next");
+printf("%-6s %-8zu %-12p 0x%08X   %ld\n", "a", offsetof(Demo_t, a), (void *)&amp;d.a, d.a,
+       (long)((char *)&amp;d.b - (char *)&amp;d.a));      /* 相邻成员的地址差 = 中间跨了几字节 */
+/* b、c 各一行，写法相同 */
+
+printf("the struct is ONE contiguous block:\n");
+uint8_t *raw = (uint8_t *)&amp;d;                          /* 整块重新当成字节看 */
+for (size_t i = 0; i &lt; sizeof d; i++)
+    printf("%02X ", raw[i]);                             /* 逐字节 dump */</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>sizeof(Demo_t) = <span class="em">12</span> bytes
+member offset   address      value      gap to next
+a      0        2f7cbffbd4   0x00000011   4
+b      4        2f7cbffbd8   0x00000022   4
+c      8        2f7cbffbdc   0x00000033   -
+
+the struct is ONE contiguous block; members are just views at fixed offsets:
+<span class="ok">11 00 00 00</span>  |  <span class="ok">22 00 00 00</span>  |  <span class="ok">33 00 00 00</span>
+  (little-endian: each 4-byte word prints low byte first)</pre></div>
+      <div class="fig-note" style="margin:14px 0 0;border:1px dashed var(--line-2);border-radius:9px;background:#fafcfb">
+        <b>两个信息量很大的细节：</b>① 三个成员的地址分别是 <code>…bd4 / bd8 / bdc</code>，差值恰好是 4，等于 <code>sizeof(uint32_t)</code>——这就是第七章「步长公式」在结构体里的样子。② 逐字节 dump 出来的 <code>11 00 00 00</code> 而不是 <code>00 00 00 11</code>，是<b>小端</b>：低字节放在低地址。Cortex-M 就是小端，所以你在调试器里看内存窗口时，寄存器值要从右往左读。
+      </div>
+    </div>
+  </div>
+
+  <h3 id="s8-2">8.2 对齐与填充：为什么 6 个字节的数据占了 12 字节</h3>
+  <p>原文写「后一个成员的地址等于前一个成员的地址加上前一个成员的大小」，这句话<b>在自然对齐的前提下</b>才成立——而真实结构体常常不满足这个前提。CPU 读一个 4 字节整数，如果它跨了 4 字节边界，在某些架构上要访问两次内存、在 ARM 上历史上直接触发对齐 Fault。编译器于是插入<b>填充字节</b>，代价是空间。</p>
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 8-1</span><h4>同一组数据，三种声明顺序，三种大小</h4></div>
+    <div class="fig-body">
+      <div class="split c3">
+        <div class="pane badp">
+          <span class="tagline">S1 · 随手写</span>
+          <div style="font-family:var(--mono);font-size:12.5px;margin-bottom:8px">u8 a; u32 b; u8 c;</div>
+          <div class="stack">
+            <div class="blk slim">a<span class="off">0</span></div>
+            <div class="blk slim pad">×××<span class="off">1..3 填充</span></div>
+            <div class="blk wide">b<span class="off">4</span></div>
+            <div class="blk slim">c<span class="off">8</span></div>
+            <div class="blk slim pad">×××<span class="off">9..11 尾部填充</span></div>
+          </div>
+          <div class="mini" style="margin-top:8px;color:var(--red)">sizeof = 12</div>
+        </div>
+        <div class="pane good">
+          <span class="tagline">S2 · 宽的排前面</span>
+          <div style="font-family:var(--mono);font-size:12.5px;margin-bottom:8px">u32 b; u8 a; u8 c;</div>
+          <div class="stack">
+            <div class="blk wide">b<span class="off">0</span></div>
+            <div class="blk slim">a<span class="off">4</span></div>
+            <div class="blk slim">c<span class="off">5</span></div>
+            <div class="blk slim pad">××<span class="off">6..7 尾部填充</span></div>
+          </div>
+          <div class="mini" style="margin-top:8px;color:var(--teal-2)">sizeof = 8 · 少 4 字节，成员一个没少</div>
+        </div>
+        <div class="pane">
+          <span class="tagline" style="background:var(--gold);color:#fff">S3 · 强行 packed</span>
+          <div style="font-family:var(--mono);font-size:12.5px;margin-bottom:8px">同 S1 + __attribute__((packed))</div>
+          <div class="stack">
+            <div class="blk slim">a<span class="off">0</span></div>
+            <div class="blk wide" style="border-color:var(--gold);background:var(--gold-soft);color:var(--gold)">b<span class="off">1..4 未对齐</span></div>
+            <div class="blk slim">c<span class="off">5</span></div>
+          </div>
+          <div class="mini" style="margin-top:8px;color:var(--gold)">sizeof = 6 · 代价：非对齐访问，且取成员地址可能出问题</div>
+        </div>
+      </div>
+      <div class="code" style="margin-top:14px"><div class="code-bar"><span class="fn">s02_align.c</span><span class="cmd">实测，不是算的</span></div><pre><code class="c">struct S1 { uint8_t a; uint32_t b; uint8_t c; };                          /* 随手声明 */
+struct S2 { uint32_t b; uint8_t a; uint8_t c; };                          /* 按宽度重排 */
+struct S3 { uint8_t a; uint32_t b; uint8_t c; } __attribute__((packed));  /* 强行紧凑 */
+
+printf("%-28s %6s %4s %4s %4s\n", "layout", "sizeof", "a", "b", "c");
+printf("%-28s %6zu %4zu %4zu %4zu\n", "S1 { u8 a; u32 b; u8 c; }",
+       sizeof(struct S1), offsetof(struct S1, a), offsetof(struct S1, b), offsetof(struct S1, c));
+/* S2、S3 同理 */
+
+struct S1 arr[3];      /* 尾部填充存在的理由：让数组下一个元素也对齐 */
+printf("  &amp;arr[0]=%p  &amp;arr[1]=%p  stride=%ld\n",
+       (void *)&amp;arr[0], (void *)&amp;arr[1], (long)((char *)&amp;arr[1] - (char *)&amp;arr[0]));</code></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout</div><pre>layout                       sizeof    a    b    c
+S1 { u8 a; u32 b; u8 c; }       <span class="bad">12</span>    0    4    8
+S2 { u32 b; u8 a; u8 c; }        <span class="ok">8</span>    4    0    5
+S3 same as S1, packed            <span class="em">6</span>    0    1    5
+
+why S1 is 12 bytes and not 6:
+  a at 0, then 3 padding bytes so b starts on a 4-byte boundary;
+  b at 4, c at 8, then 3 padding bytes at the tail.
+  tail padding exists so that the NEXT element of an array stays aligned:
+  &amp;arr[0]=00000010b5bff680  &amp;arr[1]=00000010b5bff6<span class="hl">8c</span>  stride=<span class="em">12</span>
+
+mixed widths in a register-like struct: no surprises, all members are uint32_t
+  sizeof(reg3_t) = 12, offsetof(r2) = 8
+
+rule of thumb: declare members widest first; never pack a register map.</pre></div>
+    </div>
+    <div class="fig-note"><b>最后一行是本章最实用的一条：</b>寄存器映射结构体<b>永远不要 packed</b>——它的成员全是 <code>uint32_t</code>，本来就没有填充可言（<code>sizeof(reg3_t) = 12</code> 实测印证）；一旦 packed，<code>offsetof</code> 就不再等于手册偏移，映射直接错位。<b>纯 <code>uint32_t</code> 的结构体天然无填充</b>，这正是外设寄存器映射全部用等宽成员的原因。</div>
+  </div>
+
+  <div class="call warn">
+    <b>填充带来的三个真实坑（都跟嵌入式直接相关）：</b>
+    <p style="margin-top:8px">① <b>通信协议</b>：<code>struct { uint8_t cmd; uint16_t len; }</code> 是 4 字节不是 3，直接 <code>send(buf, sizeof)</code> 发出去，对端收到的 <code>len</code> 前多了一个未初始化字节。要么逐字段序列化，要么 <code>__attribute__((packed))</code>（GCC 扩展，跨编译器时改用逐字节拼包最稳）。<br>
+    ② <b>写入 Flash / EEPROM 的结构体</b>：填充字节的内容是<b>未定义</b>的，两次写入可能得到不同的原始字节，做校验和或差分备份时会误判。<br>
+    ③ <b><code>memcmp</code> 比结构体</b>：填充字节也被比进去了，两个「逻辑相等」的结构体可能 <code>memcmp</code> 不等。8.5 的 <code>s06_compare.c</code> 实测这一点。</p>
+  </div>
+
+  <h3 id="s8-3">8.3 offsetof：把「我觉得偏移是 8」变成可执行断言</h3>
+  <p><code>offsetof(type, member)</code> 来自 <code>&lt;stddef.h&gt;</code>，是<b>编译期常量</b>——它不求值、不真的访问内存，所以哪怕成员在地址 0 上算偏移也是合法且无副作用的。这是把结构体布局「钉死」的唯一正规手段。</p>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">s03_offsetof.c</span><span class="cmd">逐条对照 F103 参考手册的 GPIO 寄存器表</span></div><pre><code class="c">typedef struct {
+    volatile uint32_t CRL;    /* 手册 0x00 */
+    volatile uint32_t CRH;    /* 手册 0x04 */
+    volatile uint32_t IDR;    /* 手册 0x08 */
+    volatile uint32_t ODR;    /* 手册 0x0C */
+    volatile uint32_t BSRR;   /* 手册 0x10 */
+    volatile uint32_t BRR;    /* 手册 0x14 */
+    volatile uint32_t LCKR;   /* 手册 0x18 */
+} GPIO_TypeDef;
+
+printf("sizeof(GPIO_TypeDef) = %zu bytes = %zu registers\n",
+       sizeof(GPIO_TypeDef), sizeof(GPIO_TypeDef) / 4);
+
+printf("%-6s %-13s %10s %s\n", "reg", "manual offset", "offsetof()", "match");
+printf("CRL    0x%08X      %3zu (0x%02X)     %s\n",
+       0x00u, offsetof(GPIO_TypeDef, CRL), (unsigned)offsetof(GPIO_TypeDef, CRL),
+       offsetof(GPIO_TypeDef, CRL) == 0x00u ? "OK" : "FAIL");
+/* CRH / IDR / ODR / BSRR / BRR / LCKR 各一行 */</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>sizeof(GPIO_TypeDef) = <span class="em">28</span> bytes = <span class="em">7</span> registers
+
+reg    manual offset  offsetof()     match
+CRL    0x00000000       0 (0x00)     <span class="ok">OK</span>
+CRH    0x00000004       4 (0x04)     <span class="ok">OK</span>
+IDR    0x00000008       8 (0x08)     <span class="ok">OK</span>
+ODR    0x0000000C      12 (0x0C)     <span class="ok">OK</span>
+BSRR   0x00000010      16 (0x10)     <span class="ok">OK</span>
+BRR    0x00000014      20 (0x14)     <span class="ok">OK</span>
+LCKR   0x00000018      24 (0x18)     <span class="ok">OK</span>
+
+=&gt; this struct is safe to lay over the peripheral base address.</pre></div>
+      <div class="fig-note" style="margin-top:14px">
+        <b>为什么这一步值得专门做：</b>结构体布局和硬件之间<b>没有任何语言层面的约束</b>在把关——写错了编译器不会报错，只有硬件会「不按预期反应」。所以移植新芯片、或自己给没被库支持的外设写结构体时，<code>offsetof</code> 对照手册是<b>必做验收项</b>，不是可选项。更进一步，可以把它写成编译期断言，让布局一漂移就编译不过：
+      </div>
+      <div class="code" style="margin-top:10px"><div class="code-bar"><span class="fn">把验证固化进代码（C11 static_assert）</span></div><pre><code class="c">#include &lt;assert.h&gt;
+_Static_assert(offsetof(GPIO_TypeDef, ODR)  == 0x0Cu, "ODR moved");
+_Static_assert(offsetof(GPIO_TypeDef, LCKR) == 0x18u, "LCKR moved");
+_Static_assert(sizeof(GPIO_TypeDef) == 28u,          "bank size changed");</code></pre></div>
+    </div>
+  </div>
+
+  <h3 id="s8-4">8.4 结构体指针与 <code>-&gt;</code>：一个纯粹的语法糖</h3>
+  <p><code>p-&gt;m</code> 的定义就是一行：<b><code>(*p).m</code></b>。因为 <code>.</code> 的优先级高于 <code>*</code>，不写括号的话 <code>*p.adc</code> 会被解析成 <code>*(p.adc)</code>——那才是真正让人困惑的报错来源。除次之外没有任何新东西。</p>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">s04_arrow.c</span></div><pre><code class="c">typedef struct {
+    uint32_t id;
+    uint16_t adc;
+    uint8_t  ch;
+} Sample_t;                       /* sizeof = 8：id 4 + adc 2 + ch 1 + 尾部填充 1 */
+
+Sample_t s = { 1u, 2048u, 3u };
+Sample_t *p = &amp;s;
+
+printf("(*p).adc = %u   &lt;- parentheses required\n", (*p).adc);
+printf("p-&gt;adc   = %u   &lt;- the spelling everybody uses\n", p-&gt;adc);
+
+p-&gt;adc = 4095;
+printf("after p-&gt;adc = 4095 : s.adc = %u  (same object)\n", s.adc);
+
+Sample_t log[3] = { {10,100,0}, {11,200,1}, {12,300,2} };
+for (Sample_t *q = log; q &lt; log + 3; q++)   /* q++ 一步跨 sizeof(Sample_t) */
+    printf("  id=%3u adc=%3u ch=%u   at %p\n", q-&gt;id, q-&gt;adc, q-&gt;ch, (void *)q);
+
+struct { Sample_t first; Sample_t *cursor; } bank = { {1,1,1}, &amp;log[2] };
+printf("  bank.cursor-&gt;adc = %u\n", bank.cursor-&gt;adc);</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>(*p).adc = <span class="ok">2048</span>      &lt;- parentheses required, . binds tighter than *
+p-&gt;adc   = <span class="ok">2048</span>      &lt;- the spelling everybody uses
+after p-&gt;adc = 4095 : s.adc = <span class="em">4095</span>   (same object)
+
+walking an array of structs with a pointer:
+  id= 10 adc=100 ch=0   at 0000002ae7bff6<span class="ok">80</span>
+  id= 11 adc=200 ch=1   at 0000002ae7bff6<span class="ok">88</span>
+  id= 12 adc=300 ch=2   at 0000002ae7bff6<span class="ok">90</span>
+  step = <span class="em">8</span> bytes per element
+
+nested access chains are read left to right:
+  bank.cursor-&gt;adc = <span class="ok">300</span></pre></div>
+      <div class="call note" style="margin-top:14px">
+        <b>把 <code>sizeof(Sample_t) = 8</code> 算一遍，正好用上 8.2：</b>
+        <div class="stack" style="margin:10px 0 4px">
+          <div class="blk wide">id<span class="off">偏移 0 · 4 字节</span></div>
+          <div class="blk">adc<span class="off">偏移 4 · 2 字节</span></div>
+          <div class="blk slim">ch<span class="off">偏移 6</span></div>
+          <div class="blk slim pad">×<span class="off">偏移 7 尾部填充</span></div>
+        </div>
+        <p style="margin-top:8px">如果成员顺序写成 <code>uint8_t ch; uint32_t id; uint16_t adc;</code>，<code>sizeof</code> 会变成 <b>12</b>（ch 后面要垫 3 字节让 id 对齐）。同样的数据，三种字节——数组一长，RAM 就按倍数浪费。</p>
+      </div>
+      <p style="font-size:13.5px;color:var(--muted)">注意最后一段的读法：<code>bank.cursor-&gt;adc</code> 从左往右读——<code>bank</code> 是结构体，用 <code>.</code> 取出成员 <code>cursor</code>；<code>cursor</code> 是指针，用 <code>-&gt;</code> 跳到元素；再 <code>.</code> 取 <code>adc</code>。<b>每接一段，先问「左边这个是结构体还是指针」</b>，这是 <code>.</code> 与 <code>-&gt;</code> 唯一的判据。</p>
+    </div>
+  </div>
+
+  <h3 id="s8-5">8.5 什么时候传值、什么时候传指针，以及结构体能比较吗</h3>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">s05_param.c</span><span class="cmd">把「复制多少字节」量出来</span></div><pre><code class="c">typedef struct { uint32_t w[16]; } big_t;                 /* 64 字节 */
+
+static void by_value(big_t b)   { b.w[0] = 0xDEADu; }     /* 收到的是副本 */
+static void by_pointer(big_t *b){ b-&gt;w[0] = 0xDEADu; }    /* 收到的是地址 */
+static void by_const_ref(const big_t *b)
+{
+    printf("  by_const_ref: read w[0]=0x%08X, argument itself is only %zu bytes\n",
+           b-&gt;w[0], sizeof(b));
+}
+
+big_t x = { { 0 } };
+by_value(x);     printf("after by_value(x)    : x.w[0] = 0x%08X\n", x.w[0]);
+by_pointer(&amp;x);  printf("after by_pointer(&amp;x) : x.w[0] = 0x%08X\n", x.w[0]);
+by_const_ref(&amp;x);
+
+uint8_t b = 7;   /* 单个字节时，规矩反过来：传值 */
+printf("  sizeof(uint8_t) = %zu, sizeof(uint8_t *) = %zu\n", sizeof b, sizeof(uint8_t *));</code></pre></div>
+      <div class="term"><div class="term-bar"><span class="dot warn"></span>gcc stderr</div><pre class="warn">warning: parameter 'b' set but not used [-Wunused-but-set-parameter]
+    6 | static void by_value(big_t b)   { b.w[0] = 0xDEADu; }</pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>sizeof(big_t)   = <span class="bad">64</span> bytes   (what a by-value call must copy)
+sizeof(big_t *) = <span class="ok">8</span> bytes   (what a by-pointer call copies)
+
+after by_value(x)    : x.w[0] = 0x00000000   &lt;- caller untouched
+after by_pointer(&amp;x) : x.w[0] = <span class="em">0x0000DEAD</span>   &lt;- changed
+  by_const_ref: read w[0]=0x0000DEAD, argument itself is only 8 bytes
+
+for a single byte the rule flips -- pass by value:
+  sizeof(uint8_t) = <span class="ok">1</span>, sizeof(uint8_t *) = <span class="em">8</span></pre></div>
+      <div class="call gold" style="margin-top:14px">
+        <b>判据只有一条：复制成本谁小。</b>
+        <table class="tbl" style="margin:10px 0 0">
+          <tr><th>对象大小</th><th>推荐写法</th><th>理由</th></tr>
+          <tr><td>≤ 4 字节（1 个寄存器）</td><td><code>void f(uint8_t b)</code> 传值</td><td class="yes">比指针更小，且调用者可以传字面量、传 <code>uint8_t</code> 变量，不用取地址</td></tr>
+          <tr><td>大结构体，函数要改</td><td><code>void f(big_t *b)</code></td><td class="yes">只复制地址，且改动带得回去</td></tr>
+          <tr><td>大结构体，函数只读</td><td><code>void f(const big_t *b)</code></td><td class="yes">同样省 64 字节，且编译器帮你挡住误改</td></tr>
+        </table>
+        <p style="margin-top:10px"><code>const</code> 在这里不是装饰：<code>HAL_GPIO_WritePin(GPIOF, pin, level)</code> 传的是值（各 2 字节，加起来还不到一个指针）；<code>HAL_UART_Transmit(&amp;huart1, …)</code> 传的是指针，因为 <code>UART_HandleTypeDef</code> 有几十个成员。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="code"><div class="code-bar"><span class="fn">s06_compare.c</span><span class="cmd">赋值可以，比较不行</span></div><pre><code class="c">typedef struct { uint16_t x; uint16_t y; uint8_t press; } point_t;
+
+static int point_eq(point_t a, point_t b)          /* 逐成员比 */
+{ return a.x == b.x &amp;&amp; a.y == b.y &amp;&amp; a.press == b.press; }
+
+point_t a = { 10, 20, 1 }, b = { 0 };
+b = a;                          /* 合法：整块拷贝，填充字节也照搬 */
+/* if (a == b) */               /* 非法：C 没有结构体的 == */
+
+memcmp(&amp;a, &amp;b, sizeof a) == 0;  /* 能跑，但把填充字节也比进去了 */</code></pre></div>
+  <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>after b = a : b = {10,20,1}
+b == a is NOT legal C; use a helper:
+  point_eq(a,b) = <span class="ok">1</span>
+  memcmp(&amp;a,&amp;b,sizeof a) = <span class="ok">1</span>
+  caveat: memcmp also compares padding bytes, so member-wise is safer.
+after b.x = 11 : point_eq = <span class="bad">0</span>
+
+an array of structs, and a struct of arrays:
+  keys[0] = (1,1) press=0
+  keys[1] = (2,2) press=0
+  keys[2] = (3,3) press=<span class="em">1</span>
+  kb.press[2] = <span class="em">1</span>   &lt;- struct of arrays: one register-sized block per field</pre></div>
+  <p style="font-size:14px;color:var(--muted)"><b>AoS 还是 SoA？</b>结构体数组（<code>point_t keys[3]</code>）适合「一次处理一个完整对象」——按键扫描、ADC 采样记录都是这种。字段数组（<code>struct { uint8_t press[3]; }</code>）适合「一次处理同一个字段的所有元素」——DMA 搬运一批 ADC 值、或把某个寄存器连续写满时，SoA 才能一次 <code>memcpy</code> 搞定。嵌入式里两者常混用：<b>业务侧 AoS 好读，硬件侧 SoA 好搬。</b></p>
+
+  <h3 id="s8-6">8.6 位域看起来很配寄存器，为什么 ST 一个都没用</h3>
+  <p>看到 <code>CRL</code> 里「MODE0 占 bit0-1、CNF0 占 bit2-3」，最自然的想法就是用位域：</p>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">s07_bitfield.c</span></div><pre><code class="c">typedef struct {
+    uint32_t MODE0 : 2;
+    uint32_t CNF0  : 2;
+    uint32_t MODE1 : 2;
+    uint32_t CNF1  : 2;
+} CRL_bits_t;
+
+CRL_bits_t bf = { 0x3u, 0x0u, 0x1u, 0x2u };
+printf("sizeof(CRL_bits_t) = %zu\n", sizeof bf);       /* 4，看着正好 */
+
+uint32_t raw = *(uint32_t *)&amp;bf;                       /* 换个角度看同一块内存 */
+printf("as a raw uint32_t  : 0x%08X\n", raw);</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>sizeof(CRL_bits_t) = <span class="em">4</span>
+as a raw uint32_t  : 0x<span class="bad">00000093</span>
+  MODE0 bits 0..1  = <span class="ok">3</span>
+  CNF0  bits 2..3  = <span class="ok">0</span>
+  MODE1 bits 4..5  = <span class="ok">1</span>
+  CNF1  bits 6..7  = <span class="ok">2</span></pre></div>
+      <div class="bitrow" style="margin-top:12px"><span class="rl">低 8 位</span><div class="bits" data-static="0x93" data-width="8" data-hl="0-7"></div></div>
+      <p style="font-size:12.5px;color:var(--muted);margin:6px 0 0"><code>0x93</code> = <code>1001 0011</code>：从<b>低位往高位</b>读，依次是 MODE0=<code>11</code>(3)、CNF0=<code>00</code>(0)、MODE1=<code>01</code>(1)、CNF1=<code>10</code>(2) —— 正好是声明顺序。但请注意，这是 <b>GCC 在这台小端机器上的选择</b>，不是 C 的规定。</p>
+      <div class="call danger" style="margin-top:12px">
+        <b>这个结果「看起来对」，恰恰是最危险的地方。</b>
+        <p style="margin-top:8px">C 标准<b>没有规定</b>位域从哪个端开始排、也没有规定同一分配单元内的先后顺序。也就是说：上面 <code>0x93</code> 这个布局是 <b>GCC 这一次的选择</b>，换 MDK/ARMCC、换编译器版本、甚至换 <code>-fms-bitfields</code> 之类的选项，都可能是另一种排法（比如 MODE0 落在高位）。同一份源码，两个编译器写出<b>不同的位序</b>，而寄存器是要跟硬件对话的。</p>
+        <p style="margin-top:8px">此外位域还有三条硬限制：① <b>不能取地址</b>（<code>&amp;bf.MODE0</code> 非法，它没有自己的字节）；② 编译器为了读写一个 2 位字段，会生成「读整个 32 位 → 屏蔽 → 或上 → 写回」的<b>读改写序列</b>，一旦这条序列中间被中断打断，其他位就丢了；③ 跨越分配单元的位域行为完全由实现决定。</p>
+      </div>
+    </div>
+  </div>
+  <div class="code"><div class="code-bar"><span class="fn">ST 的做法：位掩码 + 位移，把布局写死在源码里</span></div><pre><code class="c">/* stm32f103xb.h 里的真实写法 —— 每一个数字都是确定的 */
+#define GPIO_CRL_MODE0_0  ((uint32_t)0x00000001)   /* bit 0 */
+#define GPIO_CRL_MODE0_1  ((uint32_t)0x00000002)   /* bit 1 */
+#define GPIO_CRL_MODE0    ((uint32_t)0x00000003)   /* MODE0 = bit 1:0 */
+#define GPIO_CRL_MODE0_Pos      (0U)
+#define GPIO_CRL_MODE0_Msk      (0x3U &lt;&lt; GPIO_CRL_MODE0_Pos)
+
+/* 先清后写（第二章的规矩），一次改一个字段，其余位不动 */
+reg  &amp;= ~(GPIO_CRL_MODE0 &lt;&lt; 0);          /* 清掉 MODE0 */
+reg  |= (GPIO_CRL_MODE0 &amp; (3u &lt;&lt; 0)) &lt;&lt; 0;   /* 写入 MODE0 = 0b11 */</code></pre></div>
+  <p style="font-size:14px;color:var(--muted)"><b>结论：</b>位域可以用在<b>纯 RAM 里的标志包</b>（比如把 8 个 bool 压进 1 字节，反正只有你这个编译器看它）；<b>绝不能用在寄存器映射上</b>。ST 全系列头文件、HAL 头文件里，寄存器分解清一色是宏掩码——不是他们不会写位域，是位域不可移植。</p>
+
+  <h3 id="s8-7">8.7 收尾：结构体落到硬件地址上，以及偏移一错会错成什么样</h3>
+  <p>前六小节把「结构体是一块连续内存 + 偏移可查 + 指针能跳 + 类型决定读写宽度」讲完了。寄存器映射做的事只有一句：<b>把这个模板按在硬件的起始地址上</b>。这正是 7.10 那句 <code>(uint32_t *)0x40010800</code> 的类型加强版——只是把「一个 uint32_t」换成「七个 uint32_t，各有各的名字」。</p>
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">s08_mapping.c</span><span class="cmd">PC 上没有 0x40010800，用一段普通内存冒充</span></div><pre><code class="c">typedef struct {
+    volatile uint32_t CRL, CRH, IDR, ODR, BSRR, BRR, LCKR;
+} GPIO_TypeDef;
+
+static volatile uint32_t fake_gpio_bank[7];
+#define GPIOA ((GPIO_TypeDef *)fake_gpio_bank)
+/* 换成真芯片：#define GPIOA ((GPIO_TypeDef *)0x40010800UL)，下面一字不改 */
+
+printf("GPIOA          = %p\n", (void *)GPIOA);
+printf("ODR offset     = %zu (0x%02lX)\n",
+       offsetof(GPIO_TypeDef, ODR), (unsigned long)offsetof(GPIO_TypeDef, ODR));
+printf("&amp;GPIOA-&gt;ODR    = %p   = base + offset\n", (void *)&amp;GPIOA-&gt;ODR);
+
+GPIOA-&gt;ODR |=  (1u &lt;&lt; 5);      /* 置位 */
+GPIOA-&gt;ODR |=  (1u &lt;&lt; 9);      /* 再置一个 */
+GPIOA-&gt;ODR &amp;= ~(1u &lt;&lt; 5);      /* 只清 bit5，bit9 应 survive */
+GPIOA-&gt;ODR ^=  (1u &lt;&lt; 9);      /* 翻转 */</code></pre></div>
+    </div>
+    <div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>stdout · exit 0</div><pre>GPIOA          = 00007ff7de95b030
+fake bank base = 00007ff7de95b030   <span class="ok">(same number -&gt; the struct is laid over it)</span>
+ODR offset     = 12 (0x0C)
+&amp;GPIOA-&gt;ODR    = 00007ff7de95b<span class="em">03c</span>   = base + offset
+
+-- read-modify-write on bit 5 --
+  ODR before   = 0x00000000
+  after |=     = 0x0000<span class="ok">0020</span>
+  after bit9   = 0x0000<span class="em">0220</span>
+  after &amp;=~    = 0x0000<span class="bad">0200</span>   (bit9 survived: only bit5 was touched)
+  after ^=     = 0x0000<span class="ok">0000</span>
+
+-- the whole bank, as one contiguous block --
+  +0x00 CRL   = 0x00000000
+  +0x04 CRH   = 0x00000000
+  +0x08 IDR   = 0x00000000
+  +0x0C ODR   = 0x00000000
+  +0x10 BSRR  = 0x00000000
+  +0x14 BRR   = 0x00000000
+  +0x18 LCKR  = 0x00000000
+
+  on a real chip, +0x00 is 0x40010800 and ODR lives at 0x4001080C.</pre></div>
+      <div style="font-family:var(--mono);font-size:12.5px;background:var(--navy);color:#cfe3e7;padding:14px 16px;border-radius:9px;margin:14px 0 0;line-height:1.9">
+        <span style="color:#5f7f8a">/* GPIOA-&gt;ODR |= (1u &lt;&lt; 5) 编译器眼中的五步： */</span><br>
+        ① 基地址 <span style="color:#ffd166">0x40010800</span>（8.7 的模板落地处）<br>
+        ② + <span style="color:#ffd166">offsetof(GPIO_TypeDef, ODR) = 0x0C</span>（8.3 验证过）→ <span style="color:#7fe3d4">0x4001080C</span><br>
+        ③ 按 <span style="color:#7fe3d4">volatile uint32_t *</span> 读 4 字节（7.9 + 第一章）<br>
+        ④ 与 <span style="color:#ff9ec4">1u &lt;&lt; 5</span> 相或（第二章）<br>
+        ⑤ 整体写回 <span style="color:#7fe3d4">0x4001080C</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 8-2</span><h4>漏写一个成员，后面的寄存器集体下滑 4 字节</h4></div>
+    <div class="fig-body">
+      <div class="split c2">
+        <div class="pane good">
+          <span class="tagline">good_t · 照手册 7 个成员</span>
+          <div class="stack" style="margin-top:26px">
+            <div class="blk slim">CRL<span class="off">0x00</span></div>
+            <div class="blk slim">CRH<span class="off">0x04</span></div>
+            <div class="blk slim">IDR<span class="off">0x08</span></div>
+            <div class="blk slim">ODR<span class="off">0x0C</span></div>
+            <div class="blk slim hot">BSRR<span class="off">0x10</span></div>
+            <div class="blk slim">BRR<span class="off">0x14</span></div>
+            <div class="blk slim">LCKR<span class="off">0x18</span></div>
+          </div>
+          <div class="mini" style="margin-top:26px;color:var(--teal-2)">sizeof = 28 字节（7 个寄存器）</div>
+        </div>
+        <div class="pane badp">
+          <span class="tagline">bad_t · 手滑漏了 BSRR</span>
+          <div class="stack" style="margin-top:26px">
+            <div class="blk slim">CRL<span class="off">0x00 ✓</span></div>
+            <div class="blk slim">CRH<span class="off">0x04 ✓</span></div>
+            <div class="blk slim">IDR<span class="off">0x08 ✓</span></div>
+            <div class="blk slim">ODR<span class="off">0x0C ✓</span></div>
+            <div class="blk slim err">BRR<span class="off">0x10 ✗ 硬件在这看 BSRR</span></div>
+            <div class="blk slim err">LCKR<span class="off">0x14 ✗</span></div>
+            <div class="blk slim pad">—<span class="off">0x18</span></div>
+          </div>
+          <div class="mini" style="margin-top:26px;color:var(--red)">sizeof = 24 字节（6 个寄存器）· 编译器全程无话可说</div>
+        </div>
+      </div>
+      <div class="term"><div class="term-bar"><span class="dot"></span>s09_shift.c · stdout</div><pre>reg    good_t    bad_t     consequence
+CRL    0x00     0x00     fine
+ODR    0x0C     0x0C     fine (before the hole)
+BSRR   0x10     <span class="dim">--</span>        <span class="bad">no name to write at all</span>
+BRR    0x14     <span class="em">0x10</span>     <span class="bad">you write BRR, the hardware sees BSRR</span>
+LCKR   0x18     <span class="em">0x14</span>     <span class="bad">everything after the hole slid down 4 bytes</span>
+
+sizeof: good_t = 28 bytes (7 registers), bad_t = 24 bytes (6 registers)
+
+when the manual has a gap, fill it with a placeholder:
+  offsetof(with_gap_t, SR) = 16 (0x10)  &lt;- right only because of <span class="ok">RESERVED0</span>
+  offsetof(no_gap_t, SR)   = 8  (0x08)  &lt;- wrong: SR lands on a reserved word</pre></div>
+    </div>
+    <div class="fig-note"><b>这一条同时给出了「手册有洞怎么办」的答案：</b>手册里跳过不用的地址（保留区、复位值区）必须在结构体里<b>用占位成员补满</b>，如 <code>volatile uint32_t RESERVED0[2];</code>。占位成员没有名字、永远不会被引用，它唯一的职责是<b>占住 8 个字节</b>，让后面的 <code>SR</code> 落在正确的 <code>0x10</code> 上。补了 → <code>offsetof(SR)=16</code> 正确；没补 → <code>offsetof(SR)=8</code>，你以为在清标志位，其实在写一个保留寄存器。</div>
+  </div>
+
+  <div class="call">
+    <b>第八章七条，按「先 C 后硬件」的顺序：</b>
+    <p style="margin-top:8px">
+    ① 结构体是一块连续内存，成员是不同偏移上的视图（8.1 的 12 字节 dump）。<br>
+    ② 有填充：<b>宽的排前面</b>能省 4 字节；<code>sizeof</code> ≠ 成员大小之和，别拿它当协议长度（8.2）。<br>
+    ③ 布局要靠 <code>offsetof</code> + <code>_Static_assert</code> <b>断言</b>，不要靠肉眼（8.3）。<br>
+    ④ <code>p-&gt;m</code> 就是 <code>(*p).m</code>；判据只有一个——左边是结构体还是指针（8.4）。<br>
+    ⑤ ≤4 字节传值，大结构体传 <code>const *</code>；赋值合法、<code>==</code> 非法（8.5）。<br>
+    ⑥ 位域<b>不可移植</b>，寄存器分解一律用掩码宏（8.6）。<br>
+    ⑦ 映射 = 模板 + 基地址；<b>漏一个成员 = 后面全体错位</b>，保留区必须用 <code>RESERVED</code> 补（8.7）。</p>
+  </div>
+</section>
+
+<section id="s9">
+  <div class="sec-tag"><s></s>第九章</div>
+  <h2>九、代码规范：写给三个月后的自己</h2>
+  <p class="lead">规范不是审美。寄存器代码调试成本高、工程常常多人协作、一份驱动要维护好几年，所以规范在嵌入式里比在应用开发里更值钱。<b>每一条规矩背后都应当有一个具体的 bug</b>——下面把规矩和它对应的 bug 一起列出来，方便判断「这条能不能省」。</p>
+
+  <div class="split c2">
+    <div>
+      <div class="code"><div class="code-bar"><span class="fn">❌ 三种「今天看着没问题」的写法</span><span class="cmd">都能编译，都埋雷</span></div><pre><code class="c">/* 1. 单语句不写大括号 */
+if (key_pressed)
+    led_off = 1;
+    beep_on = 1;          /* 缩进在撒谎：这句永远执行 */
+
+/* 2. 一行声明一堆东西 */
+uint8_t count, *cursor, buf[8], total;   /* 四种类型挤在一行 */
+
+/* 3. 靠命名空间之外的勇气复用名字 */
+void scan(void) {
+    int i = 0;
+    for (int i = 0; i &lt; 8; i++) { }     /* 内层 i 遮蔽外层 i */
+    i++;                                 /* 你以为在动外层，其实……是的，但没人读得出来 */
+}</code></pre></div>
+      <div class="code"><div class="code-bar"><span class="fn">✅ 规范写法</span></div><pre><code class="c">void scan(void)
+{
+    uint8_t i;
+    uint8_t scan_index = 0;          /* 一行一个声明，名字不重复 */
+
+    for (i = 0; i &lt; 8; i++) {        /* 循环变量也用外层 i，就别再声明内层的 */
+        if (debounce(i)) {
+            key_scan(i);
+        }
+        scan_index++;
+    }
+}</code></pre></div>
+    </div>
+    <div>
+      <table class="tbl">
+        <tr><th>规矩</th><th>它防的是哪个 bug</th></tr>
+        <tr><td>函数名、变量名一律<b>小写 + 下划线</b>；宏<b>全大写</b></td><td>大小写混用时 <code>GPIO_Write</code> 与 <code>gpio_write</code> 能同时存在，链接期才发现</td></tr>
+        <tr><td>注释用 doxygen 风格 <code>/** … */</code>，说明<b>做什么</b>而非复述怎么做</td><td>「i++ —— i 加一」这种注释会随代码改动变成假信息</td></tr>
+        <tr><td>TAB 统一 <b>4 个空格</b>，不依赖编辑器默认值</td><td>有人 4 有人 8，diff 里满屏缩进变更，真改动看不见</td></tr>
+        <tr><td>两个函数之间一个空行；相对独立的程序块之间空行</td><td>200 行无空心的函数无法定位边界</td></tr>
+        <tr><td><code>if / for / while / switch</code> <b>单独占一行，无论语句体几行都写大括号</b></td><td>上面第 1 例：往里加一行，第二行悄悄跳出条件</td></tr>
+        <tr><td>一行只做一件事；一行只声明一个变量</td><td>上面第 2 例：<code>*cursor</code> 是指针，<code>count/buf/total</code> 不是，一行看不出差别</td></tr>
+        <tr><td>不开启同名变量遮蔽（<code>-Wshadow</code>）</td><td>上面第 3 例：改错循环变量，循环永远不结束</td></tr>
+        <tr><td>让命名本身成为文档</td><td><code>g_usart_rx_sta</code>、<code>led_toggle()</code> 一眼可读，比注释可靠</td></tr>
+      </table>
+      <div class="call note">
+        <b>三条最容易被「顺手加进工程」的编译器开关：</b>
+        <pre style="margin:8px 0 0;font-family:var(--mono);font-size:12.5px;white-space:pre-wrap">gcc   : -Wall -Wextra -Wshadow -Wconversion -Wlogical-op
+Keil  : Warning Level → 最大，勾选 One Warning Per Emission
+MDK AC6: Additional Flags → -Wall -Wextra -Wshadow</pre>
+        <p style="margin-top:8px"><code>-Wconversion</code> 在嵌入式里尤其有用——它专抓 <code>uint32_t</code> 赋给 <code>uint8_t</code> 这类隐式截断，而这类截断正是位宽漂移的温床（第一章的坑在这里第二次出现）。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 9-1</span><h4>命名前缀：本仓库三代代码各用一套，看懂就知道在说什么</h4></div>
+    <div class="fig-body">
+      <div class="split c3">
+        <div class="pane"><h5>寄存器版</h5><p style="font-size:13.5px;margin:0;line-height:1.9"><code>RCC-&gt;AHB1ENR |= (1u&lt;&lt;5);</code><br><code>GPIOF-&gt;ODR ^= (1u&lt;&lt;9);</code></p><p style="font-size:12.5px;color:var(--muted);margin-top:8px">没有函数层，读代码=读手册。<b>必须靠注释标出位含义</b>，否则一周后没人知道 1u&lt;&lt;5 是 GPIOF 的时钟。</p></div>
+        <div class="pane"><h5>标准库版</h5><p style="font-size:13.5px;margin:0;line-height:1.9"><code>GPIO_SetBits(GPIOF, GPIO_PIN_9)</code><br>自写驱动：<code>LED_Init()</code> / <code>Key_Scan()</code></p><p style="font-size:12.5px;color:var(--muted);margin-top:8px">模块前缀 = 文件名。<code>Hardware/LED.c</code> 里的公共函数一律 <code>LED_</code> 开头，看一眼就知道去哪个文件。</p></div>
+        <div class="pane good"><h5>HAL + CubeMX 版</h5><p style="font-size:13.5px;margin:0;line-height:1.9"><code>HAL_GPIO_WritePin(LED0_GPIO_Port, LED0_Pin, GPIO_PIN_SET)</code><br><code>MX_GPIO_Init()</code>（CubeMX 生成，别手改）</p><p style="font-size:12.5px;color:var(--muted);margin-top:8px">引脚名变成宏，来自 <code>.ioc</code>。<b>重新生成代码时 <code>USER CODE</code> 标记之间才安全</b>——这一条比风格更重要。</p></div>
+      </div>
+    </div>
+    <div class="fig-note"><b>「代码首先是写给人看的」——但真正让这句话生效的是三件事：</b>名字不许歧义、结构不许靠缩进表达、错误不许靠注释解释。规范不是限制表达，是把「读代码」的成本从每次降到接近零。</div>
+  </div>
+</section>
+
+<section id="s10">
+  <div class="sec-tag"><s></s>第十章</div>
+  <h2>十、总结与心法</h2>
+
+  <div class="fig reveal">
+    <div class="fig-head"><span class="fig-no">图 10-1</span><h4>十个知识点，每个都对应一条「在 STM32 里用在哪」</h4></div>
+    <div class="fig-body">
+      <table class="tbl">
+        <tr><th style="width:26px">#</th><th>语法点</th><th>一句话结论</th><th>在 STM32 里用在哪</th></tr>
+        <tr><td class="num">1</td><td><code>stdint.h</code></td><td>宽度由标准保证，不由编译器决定</td><td>所有寄存器、所有通信帧、所有 Flash 布局</td></tr>
+        <tr><td class="num">2</td><td>位操作</td><td>与清零、或置位、异或翻转，<code>1u&lt;&lt;n</code> 造掩码，多位字段先清后写</td><td><code>ODR</code>/<code>BSRR</code> 点灯、<code>CRL</code> 模式字段、状态机标志位</td></tr>
+        <tr><td class="num">3</td><td>宏</td><td>纯文本替换；参数加括号、整体加括号、语句型套 <code>do{...}while(0)</code></td><td><code>GPIO_PIN_9</code>、<code>HAL_GPIO_WritePin</code>、寄存器掩码族</td></tr>
+        <tr><td class="num">4</td><td>条件编译</td><td>不满足条件的分支连机器码都不生成</td><td><code>STM32F407xx</code>、<code>USE_HAL_DRIVER</code>、日志裁剪、临界区开关</td></tr>
+        <tr><td class="num">5</td><td><code>extern</code></td><td>声明进 <code>.h</code>、定义进 <code>.c</code>，定义全工程唯一</td><td><code>g_usart_rx_sta</code>、<code>huart1</code> 这类跨文件句柄</td></tr>
+        <tr><td class="num">6</td><td><code>typedef</code></td><td>造类型名，不是文本替换；把 <code>*</code> 藏进名字里</td><td><code>GPIO_TypeDef</code>、<code>UART_HandleTypeDef</code>、回调 <code>void (*)(void)</code></td></tr>
+        <tr><td class="num">7</td><td>指针</td><td>类型决定步长与读取宽度，地址决定位置，<code>volatile</code> 决定读写方式</td><td>外设基地址、缓冲区搬运、中断回调表</td></tr>
+        <tr><td class="num">8</td><td>结构体</td><td>连续内存 + 可算偏移 + 对齐填充；布局用 <code>offsetof</code> 断言</td><td>寄存器映射、DMA 缓冲、协议帧、句柄结构体</td></tr>
+        <tr><td class="num">9</td><td>寄存器映射</td><td>模板落在基地址上；漏成员 = 全体错位；保留区用 <code>RESERVED</code> 补</td><td>整本 ST 头文件的组织方式</td></tr>
+        <tr><td class="num">10</td><td>规范</td><td>每条规矩后面必须有一个具体 bug</td><td>多人协作 + 上板调试的现实成本</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="call gold">
+    <b>本文要替换掉的那条心法</b>
+    <p style="margin-top:8px">原文结尾写「你不需要成为一本 C 语言语法大全，但学到的每一个语法点，都要能回答出——在 STM32 里它究竟用在哪？」——这个方向是对的，但它把「用在哪」暗示成了「用在哪个寄存器上」。</p>
+    <p style="margin-top:8px">重写之后更准确的说法是：<b>每个语法点先要能在一段能编译、能跑、能打印的程序里被自己复现出来。</b>能复现，才知道它到底约束了什么（<code>sizeof</code> 差 4 个字节、汇编里少了一条 <code>movl</code>、链接器多定义了一次）；复现完再问「在 STM32 里它用在哪」，这时答案是一个你已经理解的机制，而不是一句背下来的话。</p>
+    <p style="margin-top:8px">这也是本文把 <code>0x40010800</code> 推迟到 7.10、把结构体映射推迟到 8.7 的原因：<b>先学会语法，再拿它去解释硬件。</b></p>
+  </div>
+
+  <h3 id="s10-1">10.1 推荐的学习顺序（本仓库路径）</h3>
+  <div class="arrowflow">
+    <div class="af cool"><b>① 本文第 1–6 章</b><span>类型、位、宏、条件编译、extern、typedef —— 全部在 PC 上用 <code>gcc demo.c &amp;&amp; ./demo</code> 跑。</span></div>
+    <div class="afx">→</div>
+    <div class="af cool"><b>② 本文第 7–8 章</b><span>指针 + 结构体。<b>这两章没有捷径</b>，唯一办法是每个小例子自己敲一遍、改一遍、看输出怎么变。</span></div>
+    <div class="afx">→</div>
+    <div class="af"><b>③ 寄存器版点灯</b><span><code>2-0 寄存器点亮LED/</code>。此时 <code>RCC-&gt;AHB1ENR |= 1u&lt;&lt;5;</code> 的每一部分你都认识。</span></div>
+    <div class="afx">→</div>
+    <div class="af"><b>④ 标准库 / HAL</b><span>同一件事换成库函数写一遍，你已经能读库的源码了。</span></div>
+    <div class="afx">→</div>
+    <div class="af hot"><b>⑤ DMA / 中断 / ADC 综合</b><span>这时真正难的是并发与时序，语法不再是障碍。</span></div>
+  </div>
+
+  <h3 id="s10-2">10.2 十条自查清单（上板前对着过一遍）</h3>
+  <div class="split c2">
+    <div>
+      <table class="tbl">
+        <tr><th style="width:24px">✓</th><th>检查项</th></tr>
+        <tr><td class="yes">☐</td><td>所有寄存器 / 协议变量用 <code>uintN_t</code>，没有一个 <code>int</code> 混在里面</td></tr>
+        <tr><td class="yes">☐</td><td>所有移位常量带 <code>u</code>；<code>1u&lt;&lt;31</code> 而不是 <code>1&lt;&lt;31</code></td></tr>
+        <tr><td class="yes">☐</td><td>多位字段写入前先 <code>&amp;= ~mask</code></td></tr>
+        <tr><td class="yes">☐</td><td>带参宏：参数加括号 + 整体加括号 + 语句型 <code>do{...}while(0)</code></td></tr>
+        <tr><td class="yes">☐</td><td>每个 <code>.h</code> 有 <code>#ifndef/_XXX_H</code> 保护</td></tr>
+      </table>
+    </div>
+    <div>
+      <table class="tbl">
+        <tr><th style="width:24px">✓</th><th>检查项</th></tr>
+        <tr><td class="yes">☐</td><td>变量：定义在 <code>.c</code> 一次，声明在 <code>.h</code> 带 <code>extern</code></td></tr>
+        <tr><td class="yes">☐</td><td>指针参数：入口判空；缓冲区指针与长度成对传递</td></tr>
+        <tr><td class="yes">☐</td><td>被中断 / DMA 改写的变量带 <code>volatile</code></td></tr>
+        <tr><td class="yes">☐</td><td>自定义寄存器结构体：逐成员 <code>offsetof</code> 对照手册</td></tr>
+        <tr><td class="yes">☐</td><td>结构体不用位域映射寄存器；手册有洞就用 <code>RESERVED</code> 补</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="hr"></div>
+  <div class="foot">
+    <p><b>关于本文的示例代码：</b>全部为标准 C11，在 <code>gcc 15.2 (w64devkit)</code> 下以 <code>-std=c11 -Wall -Wextra</code> 编译运行。文中每一段终端输出、每一条 warning、每一个链接错误、每一个退出码，都是本机实测结果，不是想象。地址类数值（<code>%p</code>、退出码）每次运行会变，读的时候要抓<b>关系</b>（两行地址相等、偏移差 4、退出码等于被踩的那个变量）而不是抓具体数字。</p>
+    <p style="margin-top:8px"><b>64 位与 32 位：</b>本机是指针 8 字节的 64 位环境，STM32F407 是指针 4 字节的 32 位环境。所有受影响处均在正文就地标注，<b>结论不受影响</b>：同一平台上指针大小恒定、与所指向的类型无关。</p>
+    <p style="margin-top:8px"><b>参考与延伸阅读：</b>本文结构与「学 STM32，C 语言要掌握到什么程度？」一文的讨论方向一致，并在其上把第七、八两章重写为以 C 语言本身为主线的讲法；寄存器相关结论以 ST <b>STM32F103 参考手册（RM0008）</b>第 8 章 GPIO 与 <b>STM32F407 参考手册（RM0090）</b>第 11 章 GPIO 为准，C 语言规则以 <b>C11（ISO/IEC 9899:2011）</b> §6.5.2.2（数组下标）、§6.7.2.1（结构体与对齐）、§6.7.3（类型限定符）、§6.3.2.1（左值转换与数组退化）为准。</p>
+    <p style="margin-top:8px"><b>同系列图解：</b>本章与 <code>图形化教程/PID/</code>、DMA / USART 图解实验室同属「可离线打开 + 可交互 + 可截图」的单文件写法，纯净模式（顶部按钮）会把控件与导航全部隐藏，方便逐图截图插回博客。</p>
+  </div>
+</section>
+
+</div></main>
+
+<script>
+/* ============================================================
+   0. 约定
+   ============================================================ */
+(function () {
+'use strict';
+
+/* ============================================================
+   1. 极简 C 语法高亮：把 <code class="c"> 的纯文本重新着色
+   ============================================================ */
+var KW = ('auto break case char const continue default do double else enum extern float for goto if ' +
+  'inline int long register return short signed sizeof static struct switch typedef union unsigned ' +
+  'void volatile while _Bool _Static_assert _Alignof alignas').split(' ');
+var TY = ('uint8_t uint16_t uint32_t uint64_t int8_t int16_t int32_t int64_t size_t ptrdiff_t uintptr_t ' +
+  'uint32_t volatile status_t GPIO_TypeDef Sample_t Demo_t big_t irq_handler_t pkt_t point_t keybank_t ' +
+  'reg3_t good_t bad_t CRL_bits_t with_gap_t no_gap_t legacy_t modern_t byte_t flag_t').split(' ');
+
+function escapeHtml(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+function hlC(src) {
+  var out = '', i = 0, n = src.length;
+  function isIdStart(c) { return /[A-Za-z_]/.test(c); }
+  function isId(c) { return /[A-Za-z0-9_]/.test(c); }
+  while (i < n) {
+    var c = src[i];
+    if (c === '/' && src[i + 1] === '*') {
+      var e = src.indexOf('*/', i + 2); e = e < 0 ? n : e + 2;
+      out += '<span class="t-cm">' + escapeHtml(src.slice(i, e)) + '</span>'; i = e; continue;
+    }
+    if (c === '/' && src[i + 1] === '/') {
+      var e2 = src.indexOf('\n', i); e2 = e2 < 0 ? n : e2;
+      out += '<span class="t-cm">' + escapeHtml(src.slice(i, e2)) + '</span>'; i = e2; continue;
+    }
+    if (c === '"' || c === "'") {
+      var j = i + 1;
+      while (j < n && src[j] !== c) { if (src[j] === '\\') j++; j++; }
+      j = Math.min(j + 1, n);
+      out += '<span class="t-str">' + escapeHtml(src.slice(i, j)) + '</span>'; i = j; continue;
+    }
+    if (c === '#' && (function () {
+          var s = i; while (s > 0 && src[s - 1] !== '\n') s++;
+          return /^[\t ]*$/.test(src.slice(s, i));
+        })()) {
+      var e3 = src.indexOf('\n', i); e3 = e3 < 0 ? n : e3;
+      out += '<span class="t-pre">' + escapeHtml(src.slice(i, e3)) + '</span>'; i = e3; continue;
+    }
+    if (/[0-9]/.test(c)) {
+      var k = i; while (k < n && /[0-9a-fA-FxX.]/.test(src[k])) k++;
+      while (k < n && /[uUlLfF]/.test(src[k])) k++;
+      out += '<span class="t-num">' + escapeHtml(src.slice(i, k)) + '</span>'; i = k; continue;
+    }
+    if (isIdStart(c)) {
+      var m = i; while (m < n && isId(src[m])) m++;
+      var w = src.slice(i, m), t = m;
+      while (t < n && /\s/.test(src[t])) t++;
+      if (KW.indexOf(w) >= 0) out += '<span class="t-kw">' + w + '</span>';
+      else if (TY.indexOf(w) >= 0) out += '<span class="t-ty">' + w + '</span>';
+      else if (src[t] === '(') out += '<span class="t-fn">' + w + '</span>';
+      else if (/^[A-Z][A-Z0-9_]{2,}$/.test(w)) out += '<span class="t-mac">' + w + '</span>';
+      else out += w;
+      i = m; continue;
+    }
+    out += escapeHtml(c); i++;
+  }
+  return out;
+}
+
+function paintCode(el) {
+  if (!el || el.dataset.painted) return;
+  el.innerHTML = hlC(el.textContent);
+  el.dataset.painted = '1';
+}
+document.querySelectorAll('pre code.c').forEach(paintCode);
+
+/* ============================================================
+   2. 位带渲染
+   ============================================================ */
+function makeBits(value, width, opts) {
+  opts = opts || {};
+  var wrap = document.createElement('div');
+  wrap.className = 'bits';
+  var cells = [];
+  for (var b = width - 1; b >= 0; b--) {
+    var bit = (value >>> b) & 1;
+    var cell = document.createElement('span');
+    cell.className = 'bt';
+    cell.textContent = bit;
+    cell.dataset.i = b;
+    var inHl = opts.hlIdx && opts.hlIdx.indexOf(b) >= 0;
+    if (bit) cell.classList.add('on');
+    if (inHl) cell.classList.add('tgt');
+    if (inHl && opts.hlChanging) cell.classList.add('changing');
+    if (inHl && opts.hlPad) cell.classList.add('pad');
+    wrap.appendChild(cell);
+    cells.push(cell);
+    if (b % 4 === 0 && b !== 0) {
+      var gap = document.createElement('span');
+      gap.style.width = '6px'; gap.style.display = 'inline-block';
+      wrap.appendChild(gap);
+    }
+  }
+  return wrap;
+}
+
+/* data-static 静态行 */
+document.querySelectorAll('[data-static]').forEach(function (el) {
+  var v = parseInt(el.getAttribute('data-static'), 16);
+  var width = parseInt(el.getAttribute('data-width') || '16', 10);
+  var hlAttr = el.getAttribute('data-hl');
+  var hlIdx = null;
+  if (hlAttr) {
+    var p = hlAttr.split('-');
+    hlIdx = [];
+    for (var i = +p[0]; i <= +p[1]; i++) hlIdx.push(i);
+  }
+  el.className = el.className || 'bits';
+  var inner = makeBits(v, width, {
+    hlIdx: hlIdx,
+    hlChanging: el.getAttribute('data-changing') === '1',
+    hlPad: el.getAttribute('data-dim') === '1'
+  });
+  el.innerHTML = inner.innerHTML;
+  if (el.getAttribute('data-good') === '1') {
+    el.querySelectorAll('.bt.on').forEach(function (b) { b.style.background = 'var(--teal)'; });
+  }
+});
+
+/* ============================================================
+   3. 图 2-2 · 位操作实验台（16 位）
+   ============================================================ */
+(function () {
+  var valueEl = document.getElementById('bitlab-value');
+  if (!valueEl) return;
+  var W = 16;
+  var state = { temp: 0x0033, n: 6, op: 'and' };
+
+  var idxEl = document.getElementById('bitlab-idx');
+  function drawIdx() {
+    idxEl.innerHTML = '';
+    for (var b = W - 1; b >= 0; b--) {
+      var s = document.createElement('span');
+      s.textContent = b;
+      if (b % 4 === 0 && b !== 0) s.style.marginLeft = '6px';
+      idxEl.appendChild(s);
+    }
+  }
+
+  function maskBit() { return (1 << state.n) >>> 0; }
+  function applyOp(t, m) {
+    switch (state.op) {
+      case 'and': return (t & (~m & 0xffff)) >>> 0;
+      case 'or':  return (t | m) >>> 0;
+      case 'xor': return (t ^ m) >>> 0;
+      default:    return t;                    /* get 不改动 temp */
+    }
+  }
+  function hex(v, w) { return '0x' + ('0000' + (v >>> 0).toString(16).toUpperCase()).slice(-w); }
+
+  function render() {
+    var m = maskBit();
+    var r = state.op === 'get' ? ((state.temp >> state.n) & 1) : applyOp(state.temp, m);
+    valueEl.innerHTML = makeBits(state.temp, W, { hlIdx: [state.n] }).innerHTML;
+    var maskShown = state.op === 'and' ? (~m & 0xffff) : m;
+    document.getElementById('bitlab-mask').innerHTML =
+      makeBits(maskShown, W, { hlIdx: [state.n], hlChanging: true }).innerHTML;
+    document.getElementById('bitlab-result').innerHTML =
+      makeBits(state.op === 'get' ? r : (r & 0xffff), W, { hlIdx: [state.n], hlChanging: true }).innerHTML;
+
+    document.getElementById('bitlab-value-hex').textContent = hex(state.temp, 4);
+    document.getElementById('bitlab-mask-hex').textContent = hex(maskShown, 4);
+    document.getElementById('bitlab-result-hex').textContent =
+      state.op === 'get' ? ('bit' + state.n + ' = ' + r) : hex(r, 4);
+    document.getElementById('bitlab-nlab').textContent = state.n;
+
+    var stmt = {
+      and: 'temp &= (uint16_t)~(1u << ' + state.n + ');',
+      or: 'temp |= (1u << ' + state.n + ');',
+      xor: 'temp ^= (1u << ' + state.n + ');',
+      get: 'uint8_t bit = (temp >> ' + state.n + ') & 1u;   /* = ' + r + ' */'
+    }[state.op];
+    var codeEl = document.getElementById('bitlab-code');
+    codeEl.textContent = stmt;
+    paintCode(codeEl);
+
+    var b0 = document.getElementById('bitlab-b0');
+    var b1 = document.getElementById('bitlab-b1');
+    var before = (state.temp >> state.n) & 1;
+    if (state.op === 'get') {
+      b0.textContent = before + ' → 读出 ' + before;
+      b1.textContent = '不改动';
+    } else {
+      var after = (r >> state.n) & 1;
+      b0.textContent = before + ' → ' + after;
+      b1.textContent = before === after ? '未改变' : '已改变';
+    }
+    document.getElementById('bitlab-explain').innerHTML = {
+      and: '掩码 <code>~(1u&lt;&lt;' + state.n + ')</code> 只有第 ' + state.n + ' 位是 0，其余全 1；相与之后第 ' + state.n + ' 位必清 0，其余位与 1 相与原样保留。',
+      or: '掩码 <code>1u&lt;&lt;' + state.n + '</code> 只有第 ' + state.n + ' 位是 1；相或之后该位必置 1，其余位与 0 相或原样保留。',
+      xor: '掩码只有第 ' + state.n + ' 位是 1；相或后该位取反，其余位与 0 相异或保持不变。这就是「一行翻一个 LED」的原理。',
+      get: '右移把目标位送到最低位，再 <code>&amp; 1u</code> 屏蔽掉其他位，得到 0 或 1。<b>不修改 temp</b>。'
+    }[state.op];
+
+    valueEl.querySelectorAll('.bt').forEach(function (cell) {
+      cell.addEventListener('click', function () {
+        var bit = +cell.dataset.i;
+        state.temp ^= (1 << bit);
+        render();
+      });
+    });
+  }
+
+  document.querySelectorAll('#bitlab-op button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('#bitlab-op button').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+      btn.setAttribute('aria-pressed', 'true');
+      state.op = btn.dataset.op;
+      render();
+    });
+  });
+  var rn = document.getElementById('bitlab-n');
+  rn.addEventListener('input', function () { state.n = +this.value; drawIdx(); render(); });
+  document.getElementById('bitlab-reset').addEventListener('click', function () {
+    state.temp = 0x0033; state.n = 6; state.op = 'and';
+    rn.value = 6;
+    document.querySelectorAll('#bitlab-op button').forEach(function (b, i) { b.setAttribute('aria-pressed', i === 0 ? 'true' : 'false'); });
+    render();
+  });
+  drawIdx();
+  render();
+})();
+
+/* ============================================================
+   4. 图 7-2 · 步长尺
+   ============================================================ */
+(function () {
+  var ruler = document.getElementById('stride-ruler');
+  if (!ruler) return;
+  var T = 4, n = 1;
+  var TYPES = { 1: 'uint8_t', 2: 'uint16_t', 4: 'uint32_t', 8: 'double' };
+  var TOTAL = 16;                       /* 内存条一共画 16 字节 */
+
+  function render() {
+    var count = Math.floor(TOTAL / T);   /* 这一轮能放下几个元素 */
+    n = Math.min(n, count - 1);          /* 下标不能越过这条 16 字节尺子的末尾 */
+    var nn = n;
+    if (rn) rn.value = n;
+    ruler.innerHTML = '';
+
+    for (var b = 0; b <= TOTAL; b++) {
+      var t = document.createElement('div');
+      t.className = 'tick' + (b % 4 === 0 ? ' maj' : '');
+      t.style.left = (b / TOTAL * 100) + '%';
+      ruler.appendChild(t);
+    }
+    for (var q = 0; q < TOTAL; q += 4) {
+      var lb = document.createElement('div');
+      lb.className = 'lab';
+      lb.style.left = (q / TOTAL * 100) + '%';
+      lb.style.bottom = '2px';
+      lb.textContent = '+' + q;
+      ruler.appendChild(lb);
+    }
+    for (var e = 0; e < count; e++) {
+      var cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.style.left = (e * T / TOTAL * 100) + '%';
+      cell.style.width = (T / TOTAL * 100) + '%';
+      cell.textContent = 'buf[' + e + ']';
+      if (e === nn) { cell.style.borderColor = 'var(--orange)'; cell.style.background = 'var(--orange-soft)'; cell.style.color = 'var(--orange-2)'; }
+      ruler.appendChild(cell);
+    }
+    var ptr = document.createElement('div');
+    ptr.className = 'ptr';
+    ptr.style.left = ((nn * T + T / 2) / TOTAL * 100) + '%';
+    ptr.innerHTML = '<div class="nm">p + ' + nn + '</div>';
+    ruler.appendChild(ptr);
+
+    var off = document.getElementById('stride-off');
+    if (off) off.textContent = '+' + (nn * T) + ' 字节';
+    var sz = document.getElementById('stride-sz'); if (sz) sz.textContent = T;
+    var el = document.getElementById('stride-el'); if (el) el.textContent = nn;
+    var nl = document.getElementById('stride-nlab'); if (nl) nl.textContent = n;
+
+    var code = document.getElementById('stride-code');
+    if (code) {
+      code.textContent =
+        TYPES[T] + ' buf[' + count + '];\n' +
+        TYPES[T] + ' *p = buf;\n' +
+        'p + ' + nn + ';   /* (char *)p + ' + nn + ' * sizeof(*p) = buf + ' + (nn * T) + ' 字节 */';
+      paintCode(code);
+    }
+  }
+  document.querySelectorAll('#stride-type button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('#stride-type button').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+      btn.setAttribute('aria-pressed', 'true');
+      T = +btn.dataset.t; n = Math.min(n, 3);
+      render();
+    });
+  });
+  var rn = document.getElementById('stride-n');
+  rn.addEventListener('input', function () { n = +this.value; render(); });
+  document.getElementById('stride-prev').addEventListener('click', function () { n = Math.max(0, n - 1); rn.value = n; render(); });
+  document.getElementById('stride-next').addEventListener('click', function () { n = Math.min(3, n + 1); rn.value = n; render(); });
+  render();
+})();
+
+/* ============================================================
+   5. 图 7-7 · 逐层剥开
+   ============================================================ */
+(function () {
+  var flows = document.querySelectorAll('#peel-layers [data-l]');
+  if (!flows.length) return;
+  var L = 1;
+  var expr = document.getElementById('peel-expr');
+  var FULL = '*(volatile uint32_t *)0x40010800 = 0x20u;';
+  var LAYERS = [
+    { s: '0x40010800', state: '第 1 层 · 整数', nw: '0 个（它只是一个数）',
+      code: '0x40010800            /* 类型 unsigned long，值 1073809408 —— 还没被当成地址 */' },
+    { s: '(uint32_t *)0x40010800', state: '第 2 层 · 宣告类型', nw: '强制转换',
+      code: '(uint32_t *)0x40010800   /* 宣告：把它当成一个 uint32_t 的地址（7.10 第一句） */' },
+    { s: '*(volatile uint32_t *)0x40010800', state: '第 3 层 · volatile + 解引用', nw: '限定符 + *',
+      code: 'volatile uint32_t *vp = (volatile uint32_t *)0x40010800;\n*vp;                  /* 读它：真的发一条 load */' },
+    { s: FULL, state: '第 4 层 · 写进去 / 包成宏', nw: '赋值（一条 store）',
+      code: '#define GPIOA_BASE  0x40010800UL\n#define GPIOA       ((GPIO_TypeDef *)GPIOA_BASE)\nGPIOA->ODR = 0x20u;   /* 等价于 *(volatile uint32_t *)(0x40010800 + 0x0C) = 0x20u */' }
+  ];
+
+  function render() {
+    flows.forEach(function (f) {
+      var l = +f.dataset.l;
+      f.style.display = l <= L ? '' : 'none';
+      f.style.opacity = l === L ? '1' : '.7';
+      f.querySelectorAll('.af').forEach(function (a) {
+        a.style.borderColor = l === L ? 'var(--orange)' : '';
+      });
+    });
+    var d = LAYERS[L - 1];
+    if (expr) {
+      expr.innerHTML = L === 4
+        ? '<span style="color:#35d4c0">' + FULL.replace('0x40010800', '<b style="color:#ffd166">0x40010800</b>').replace('0x20u', '<b style="color:#ffd166">0x20u</b>') + '</span>'
+        : '<span style="color:#35d4c0">' + d.s + '</span><span style="color:#4a6570"> … 后面还没剥开 …</span>';
+    }
+    var st = document.getElementById('peel-state'), nw = document.getElementById('peel-new');
+    if (st) st.textContent = d.state;
+    if (nw) nw.textContent = d.nw;
+    var cd = document.getElementById('peel-code');
+    if (cd) { cd.textContent = d.code; paintCode(cd); }
+    var nb = document.getElementById('peel-next');
+    if (nb) { nb.disabled = false; nb.textContent = L >= 4 ? '重新剥一遍 ↺' : '剥一层 ▶'; }
+  }
+  var nb = document.getElementById('peel-next');
+  if (nb) nb.addEventListener('click', function () { L = L >= 4 ? 1 : L + 1; render(); });
+  render();
+})();
+
+/* ============================================================
+   6. 目录高亮 + 阅读进度 + 入场动画
+   ============================================================ */
+(function () {
+  var links = Array.prototype.slice.call(document.querySelectorAll('#toc a'));
+  var targets = [];
+  links.forEach(function (a) {
+    var el = document.getElementById(a.getAttribute('href').slice(1));
+    if (el) targets.push({ a: a, el: el });
+  });
+  function setActive(id) {
+    links.forEach(function (a) { a.classList.toggle('active', a.getAttribute('href') === '#' + id); });
+  }
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (e.isIntersecting) {
+          var hit = targets.filter(function (t) { return t.el === e.target; })[0];
+          if (hit) setActive(hit.a.getAttribute('href').slice(1));
+        }
+      });
+    }, { rootMargin: '-72px 0px -62% 0px', threshold: 0 });
+    targets.forEach(function (t) { io.observe(t.el); });
+  }
+
+  var pb = document.getElementById('progbar');
+  function onScroll() {
+    if (!pb) return;
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    pb.style.width = (h > 0 ? Math.min(100, window.scrollY / h * 100) : 0) + '%';
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  var revs = Array.prototype.slice.call(document.querySelectorAll('.reveal'));
+  if ('IntersectionObserver' in window) {
+    var ro = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); ro.unobserve(e.target); } });
+    }, { rootMargin: '0px 0px -10% 0px' });
+    revs.forEach(function (r) { ro.observe(r); });
+  } else {
+    revs.forEach(function (r) { r.classList.add('in'); });
+  }
+})();
+
+/* ============================================================
+   7. 菜单 / 纯净模式 / 折叠代码
+   ============================================================ */
+(function () {
+  var menu = document.getElementById('menuBtn'), side = document.getElementById('sidebar');
+  if (menu && side) menu.addEventListener('click', function () {
+    var open = side.classList.toggle('open');
+    menu.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  if (side) side.addEventListener('click', function (e) {
+    if (e.target.tagName === 'A' && window.innerWidth <= 920) side.classList.remove('open');
+  });
+
+  var clean = document.getElementById('cleanBtn');
+  if (clean) clean.addEventListener('click', function () {
+    var on = document.body.classList.toggle('clean');
+    clean.setAttribute('aria-pressed', on ? 'true' : 'false');
+    clean.textContent = on ? '退出纯净模式' : '纯净模式';
+  });
+
+  var fold = document.getElementById('foldBtn');
+  if (fold) fold.addEventListener('click', function () {
+    var on = document.body.classList.toggle('folded');
+    fold.setAttribute('aria-pressed', on ? 'true' : 'false');
+    fold.textContent = on ? '展开全部代码' : '折叠代码';
+    document.querySelectorAll('.code').forEach(function (c) { c.style.display = on ? 'none' : ''; });
+  });
+
+  /* 键盘：c = 纯净模式，f = 折叠 */
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/input|textarea|select/i.test((e.target.tagName || ''))) return;
+    if (e.key === 'c' && clean) clean.click();
+    if (e.key === 'f' && fold) fold.click();
+  });
+})();
+
+})();
+</script>
+</body>
+</html>
